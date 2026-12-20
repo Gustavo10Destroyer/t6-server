@@ -1,0 +1,47 @@
+# Python e artefatos de teste
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Segredos e configuração local
+.env
+.env.local
+*.key
+secrets/
+
+# Runtime das instâncias (Linux e Windows)
+instances/
+game/
+shared/
+.tmp/
+*.log
+
+# Arquivos baixados e binários que não devem ser versionados
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.exe
+*.dll
+*.ff
+*.iso
+*.vhd
+*.vhdx
+*.msi
+
+# Sistema operacional e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*~
+*.swp

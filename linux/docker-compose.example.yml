@@ -1,0 +1,143 @@
+# Exemplo de deployment de duas instâncias Plutonium T6 (MP e ZM) usando a
+# mesma imagem. Copie para docker-compose.yml e ajuste caminhos, portas e CFGs.
+#
+# Layout de host esperado (ver README.md):
+#   ./game/                                arquivos originais do BO2 (:ro)
+#   ./shared/                              recursos compartilhados opcionais (:ro)
+#   ./instances/mp-1/config/server.cfg     CFG individual (:ro)
+#   ./instances/mp-1/data/                 storage persistente gravável
+#   ./instances/zm-1/config/server.cfg
+#   ./instances/zm-1/data/
+#
+# Permissões: o container roda como uid/gid 1000 (usuário t6). Em bind mounts,
+# garanta `chown -R 1000:1000 instances/*/data` (ou use named volumes).
+#
+# Rede: cada instância tem seu próprio namespace de rede. A porta do jogo/RCON
+# é definida por NET_PORT (padrão 4976) e precisa ser IGUAL dentro e fora do
+# container (1:1) porque o master do Plutonium anuncia a porta interna
+# (net_port), não a porta publicada no host. Por isso cada serviço usa uma
+# variável (T6MP_NET_PORT / T6ZM_NET_PORT) nos dois lados do mapeamento:
+#   MP: NET_PORT=${T6MP_NET_PORT:-4976}
+#       host 4976/udp -> container 4976/udp  +  host 3074/udp -> container 3074/udp
+#   ZM: NET_PORT=${T6ZM_NET_PORT:-4977}
+#       host 4977/udp -> container 4977/udp  +  host 3075/udp -> container 3074/udp
+# Para trocar a porta, defina T6MP_NET_PORT/T6ZM_NET_PORT no ambiente ou em um
+# arquivo .env ao lado do compose (ex.: T6ZM_NET_PORT=4980); não edite apenas um
+# dos lados do mapeamento. Em LAN o remapeamento também funciona, mas manter
+# 1:1 simplifica. O jogo também abre 3074/udp internamente (socket secundário
+# da Demonware); a API do master anuncia apenas a porta do jogo. RCON externo
+# (ex.: IW4M-Admin) usa a porta igual a NET_PORT. Ver README.md e
+# docs/troubleshooting.md.
+#
+# Rede t6net/RCON: a rede t6net tem subnet 172.28.0.0/24 e gateway fixo
+# 172.28.0.1. Os CFGs de exemplo (config-examples/t6mp.cfg e t6zm.cfg) incluem
+# rconWhitelistAdd "172.28.0.1", permitindo RCON de clientes no host pela porta
+# publicada (conexões locais chegam ao container com o IP do gateway). Jogadores
+# externos/LAN chegam com o próprio IP de origem (o DNAT do Docker preserva a
+# origem) e continuam bloqueados pela whitelist; o RCON também exige senha. Se
+# alterar subnet/gateway aqui, ajuste o rconWhitelistAdd nos CFGs. A rede t6net
+# também pode ser usada pelo admin (ver docs/iw4madmin.md, arranjo A).
+#
+# Online x LAN: por padrão LAN_MODE=1 (não anuncia no master server). Para
+# produção online, use LAN_MODE=0 com SERVER_KEY_FILE via Docker Secrets
+# (recomendado) ou SERVER_KEY; remova LAN_MODE=1 e descomente o bloco de
+# secrets. Nunca versione chaves reais.
+
+x-t6-common: &t6-common
+  image: t6-server:latest
+  build:
+    context: .
+  restart: unless-stopped
+  stop_grace_period: 30s
+  # Limita os logs do Docker (stdout/stderr do Wine/supervisor); o game log
+  # em /data é gerenciado à parte (ver README, rotação copytruncate).
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  t6mp:
+    <<: *t6-common
+    container_name: t6mp
+    environment:
+      T6_MODE: t6mp
+      SERVER_CFG: server.cfg
+      # Porta do jogo/RCON (interna = externa). Troque via T6MP_NET_PORT.
+      NET_PORT: "${T6MP_NET_PORT:-4976}"
+      # Produção online: remova LAN_MODE e descomente as linhas abaixo.
+      # O mapeamento de portas abaixo já é 1:1 (exigido pelo master).
+      LAN_MODE: "1"
+      # LAN_MODE: "0"
+      # SERVER_KEY_FILE: /run/secrets/t6_server_key_mp
+      HEARTBEAT_TIMEOUT: "15"
+      STARTUP_TIMEOUT: "120"
+      MAP_LOAD_TIMEOUT: "60"
+      STOP_GRACE_PERIOD: "15"
+    # secrets:
+    #   - t6_server_key_mp
+    networks:
+      - t6net
+    ports:
+      - "${T6MP_NET_PORT:-4976}:${T6MP_NET_PORT:-4976}/udp"
+      - "3074:3074/udp"
+    volumes:
+      - ./game:/game:ro
+      - ./instances/mp-1/config:/config:ro
+      - ./instances/mp-1/data:/data
+      - ./shared:/shared:ro
+
+  t6zm:
+    <<: *t6-common
+    container_name: t6zm
+    environment:
+      T6_MODE: t6zm
+      SERVER_CFG: server.cfg
+      # Porta do jogo/RCON (interna = externa). Troque via T6ZM_NET_PORT.
+      NET_PORT: "${T6ZM_NET_PORT:-4977}"
+      # Produção online: remova LAN_MODE e descomente as linhas abaixo.
+      # O mapeamento de portas abaixo já é 1:1 (exigido pelo master); use um
+      # T6ZM_NET_PORT diferente do T6MP_NET_PORT para rodar as duas online.
+      LAN_MODE: "1"
+      # LAN_MODE: "0"
+      # SERVER_KEY_FILE: /run/secrets/t6_server_key_zm
+      HEARTBEAT_TIMEOUT: "15"
+      STARTUP_TIMEOUT: "120"
+      MAP_LOAD_TIMEOUT: "60"
+      STOP_GRACE_PERIOD: "15"
+    # secrets:
+    #   - t6_server_key_zm
+    networks:
+      - t6net
+    ports:
+      - "${T6ZM_NET_PORT:-4977}:${T6ZM_NET_PORT:-4977}/udp"
+      # Socket secundário Demonware (3074/udp no container), remapeado para
+      # evitar conflito com o MP; não é a porta anunciada no master.
+      - "3075:3074/udp"
+    volumes:
+      - ./game:/game:ro
+      - ./instances/zm-1/config:/config:ro
+      - ./instances/zm-1/data:/data
+      - ./shared:/shared:ro
+
+# Rede com gateway fixo (172.28.0.1) para o RCON funcionar no host/cliente local
+# pela porta publicada: conexões originadas no host chegam ao container com o IP
+# do gateway; por isso 172.28.0.1 está na whitelist dos CFGs de exemplo. Jogadores
+# externos/LAN chegam com o próprio IP de origem (o Docker preserva o IP no DNAT)
+# e continuam bloqueados pela whitelist; o RCON também exige senha. Se mudar a
+# subnet/gateway aqui, ajuste rconWhitelistAdd nos CFGs. A mesma rede atende ao
+# arranjo A de docs/iw4madmin.md (admin na rede t6net).
+networks:
+  t6net:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+          gateway: 172.28.0.1
+
+# Docker Secrets para produção online (arquivos fora do repositório):
+# secrets:
+#   t6_server_key_mp:
+#     file: /caminho/seguro/t6_server_key_mp.txt
+#   t6_server_key_zm:
+#     file: /caminho/seguro/t6_server_key_zm.txt

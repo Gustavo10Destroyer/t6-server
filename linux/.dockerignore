@@ -1,0 +1,14 @@
+.git
+.gitignore
+.dockerignore
+instances/
+game/
+shared/
+config-examples/
+docs/
+tests/
+PLAN.md
+README.md
+docker-compose.example.yml
+**/__pycache__/
+**/*.pyc
