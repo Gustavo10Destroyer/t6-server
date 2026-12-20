@@ -52,7 +52,9 @@ cp docker-compose.example.yml docker-compose.yml
 
 Diretório reservado para a vertente focada em hosts **Windows Pro**, usando
 **containers Windows** e **sem Wine**. Ainda sem implementação; o escopo
-inicial e as decisões em aberto estão em [windows/README.md](windows/README.md).
+inicial e as decisões em aberto estão em [windows/README.md](windows/README.md),
+e o roteiro completo para o agente está em
+[windows/AGENT_PROMPT.md](windows/AGENT_PROMPT.md).
 
 ## Convenções
 

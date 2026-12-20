@@ -2,6 +2,10 @@
 
 > **Status:** estrutura reservada; implementação ainda **não iniciada**.
 > [Visão geral do repositório](../README.md) · [Vertente Linux](../linux/README.md)
+>
+> **Prompt de implementação para o agente no Windows:**
+> [AGENT_PROMPT.md](AGENT_PROMPT.md). Ele concentra o contrato, os fatos
+> conhecidos da vertente Linux, o roteiro de trabalho e a matriz de validação.
 
 Esta pasta é destinada à vertente do servidor dedicado Plutonium T6 focada em
 hosts **Windows Pro**, usando **containers Windows** e executando o servidor
