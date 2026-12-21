@@ -717,5 +717,8 @@ WineHQ Stable 11.0.0.0~noble-1 / `wine-11.0`, plugin `t6-gsc-utils` v3.1.1):
   desempenho.
 - [docs/troubleshooting.md](docs/troubleshooting.md) — diagnóstico de build,
   preflight, permissões, watchdog, RCON, portas, logs e limpeza.
+- [docs/validacao-windows.md](docs/validacao-windows.md) — roteiro para validar
+  a imagem em host Windows (WSL2) com Docker Desktop ou Docker Engine dentro do
+  WSL2, incluindo critérios de aprovação e relatório de resultados.
 - [PLAN.md](PLAN.md) — decisões, resultados experimentais e registro de
   progresso do projeto.

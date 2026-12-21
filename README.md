@@ -148,6 +148,11 @@ filesystem compartilhado é lento para o jogo e tem semântica diferente de
 permissões e symlinks. Mantenha tudo no filesystem Linux do WSL2
 (`~/t6-server`).
 
+> **Roteiro de validação em Windows:** para executar e registrar a validação
+> prática deste guia em uma máquina Windows real (Docker Desktop e/ou Docker
+> Engine no WSL2, bind mounts, firewall, RCON, online), use
+> [linux/docs/validacao-windows.md](linux/docs/validacao-windows.md).
+
 ### 1. Instale o WSL2 com Ubuntu
 
 No PowerShell como Administrator:
@@ -307,6 +312,9 @@ limitações em [linux/README.md](linux/README.md#modo-online-master-server).
   IW4M-Admin externo (`ManualLogPath`, RCON, whitelist e topologias Docker).
 - [linux/docs/troubleshooting.md](linux/docs/troubleshooting.md) — diagnóstico
   de build, preflight, permissões, watchdog, RCON, portas, logs e limpeza.
+- [linux/docs/validacao-windows.md](linux/docs/validacao-windows.md) — roteiro
+  de validação prática em host Windows (WSL2), com testes, critérios e
+  relatório de resultados.
 - [linux/PLAN.md](linux/PLAN.md) — decisões, resultados experimentais e
   registro de progresso.
 
