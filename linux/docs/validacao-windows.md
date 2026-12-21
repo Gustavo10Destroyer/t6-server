@@ -401,7 +401,8 @@ docker run --rm --entrypoint sh t6-server:latest -c '
   echo "RECIPES=$(find /opt/plutonium/storage/t6.dist/recipes/mp -maxdepth 1 -type f -name "*.dsr" | wc -l)"
   test ! -e /opt/plutonium/bin/plutonium-launcher-win32.exe && test ! -e /opt/plutonium/bin/VibeCheck.exe && echo SEM_LAUNCHER=OK
   command -v plutonium-updater >/dev/null && echo ERRO_UPDATER_PRESENTE || echo SEM_UPDATER=OK
-  echo "BO2_FILES=$(find /opt/plutonium -type f \( -name "*.ff" -o -name "binkw32.dll" -o -name "localization*.txt" \) | wc -l)"
+  echo "BO2_FILES=$(find /opt/plutonium -type f \( -name "*.ff" -o -name "binkw32.dll" -o -name "localization*.txt" \) ! -path "/opt/plutonium/storage/t6.dist/*" | wc -l)"
+  echo "BASELINE_FF=$(find /opt/plutonium/storage/t6.dist/zone -maxdepth 1 -type f -name "*.ff" | wc -l)"
   find /opt/plutonium /opt/t6 /run /home /data -maxdepth 4 -type f \( -name "*.key" -o -name "server_key*" \) 2>/dev/null | sed -n "1,5p"
 '
 ```
@@ -414,7 +415,8 @@ docker run --rm --entrypoint sh t6-server:latest -c '
 - `PLUGIN_SHA=3b1447de429e36f0d3acb289d3c85223a5851a84828daf6cdaf980d11c43f432`,
   `PLUGIN_PERMS=444 root:root` (ou compatível somente leitura);
 - `GAMESETTINGS=30`, `RECIPES=14`, `SEM_LAUNCHER=OK`, `SEM_UPDATER=OK`,
-  `BO2_FILES=0` e nenhuma chave do servidor (o `find` acima deve ficar vazio;
+  `BO2_FILES=0` (os `.ff` em `storage/t6.dist/zone` são baseline do Plutonium;
+  `BASELINE_FF=20`) e nenhuma chave do servidor (o `find` acima deve ficar vazio;
   a chave de assinatura do repositório WineHQ em `/etc/apt/keyrings` não conta);
 - `REVISION` não vazio (referência: `5369`) e `WINE_VERSION` registrado.
 
@@ -1091,49 +1093,49 @@ Independentemente de PASS/FAIL, registre os resultados:
 
 ### 8.1 Ambiente observado
 
-- **Data da execução:** `<AAAA-MM-DD>`
-- **Windows:** `<WindowsProductName / versão / build>`
-- **WSL:** `<wsl --version; distro; VERSION 2; quantidade de CPUs/RAM>`
-- **Filesystem do projeto:** `<ext4 / outro; df -T/findmnt>`
-- **Docker (modo principal):** `<Docker Desktop backend WSL 2 / Docker Engine no WSL2; versões; engine Docker VMM? networkingMode>`
-- **Docker (modo secundário, se testado):** `<...>`
-- **Commit validado:** `<git log --oneline -1>`
-- **Arquivos do BO2:** `<origem; quantidade/tamanho de game/; nenhum arquivo do jogo foi commitado>`
-- **Senha RCON de teste:** `<apenas "definida localmente", nunca o valor>`
-- **T14 (online):** `<executado? chave? IP público? port forwarding? CGNAT? cliente externo?>`
-- **Cliente LAN/game disponível:** `<sim/não; qual>`
+- **Data da execução:** `2026-12-21`
+- **Windows:** `Windows 10 Pro` (`ProductName`; `DisplayVersion=26H2`), build `26300.10251` (família Windows 11; observado via registro/`Get-ComputerInfo`).
+- **WSL:** WSL `2.7.3.0` (kernel `6.6.114.1-1`, WSLg `1.0.73`, MSRDC `1.2.6676`, Direct3D `1.611.1-81528511`, DXCore `10.0.26100.1`); distro `Ubuntu-24.04` (`Ubuntu 24.04.5 LTS`), WSL 2, 12 CPUs, 11 GiB RAM + 3 GiB swap.
+- **Filesystem do projeto:** ext4 (`/dev/sdd`, 1007G, 17G usados) montado em `/`; projeto em `/home/gusta/t6-server` (sem `/mnt/c`).
+- **Docker (modo principal):** Docker Desktop `4.103.0` com backend WSL 2 (`docker-desktop` em WSL 2), WSL Integration em `Ubuntu-24.04`; CLI/Engine `29.10.2`, `linux/amd64`, `overlayfs`, root `/var/lib/docker`, cgroup `cgroupfs`; rede NAT padrão (sem `networkingMode=mirrored`, sem Docker VMM).
+- **Docker (modo secundário, se testado):** não testado; Docker Engine/Compose nativo dentro do WSL2 não instalado (opcional, ver T15).
+- **Commit validado:** `9bfeff4 Adiciona roteiro de validação em host Windows (WSL2)`; árvore local com `linux/docker-compose.yml` não rastreado (config de validação, não commitado).
+- **Arquivos do BO2:** copiados de `D:\SteamLibrary\steamapps\common\Call of Duty Black Ops II` para `/home/gusta/t6-server/linux/game`; `du -sh` = `15G`; 141 `.ff` em `zone/all`, 73 em `zone/english`; `binkw32.dll` presente; nenhum arquivo do jogo commitado.
+- **Senha RCON de teste:** definida localmente nos CFGs (`instances/mp-1/config/server.cfg` e `instances/zm-1/config/server.cfg`), valor não registrado.
+- **T14 (online):** não executado; nenhuma chave Plutonium/IP público/port forwarding fornecidos; `SKIP`.
+- **Cliente LAN/game disponível:** não; sem segundo dispositivo/T6 client. Foi feita apenas sonda local do próprio Windows para `10.160.197.13` (mesmo host).
 
 ### 8.2 Tabela de resultados
 
 | ID | Teste | Resultado | Evidência (tempos, saídas resumidas, observações) |
 |---|---|---|---|
-| T01 | Ambiente, WSL2 e filesystem | PENDENTE | |
-| T02 | Docker + bind mount do WSL2 (anti-Docker VMM) | PENDENTE | |
-| T03 | Checkout LF + testes unitários (75) | PENDENTE | |
-| T04 | Build + inspeção da imagem | PENDENTE | |
-| T05 | MP+ZM healthy, heartbeat, plugin, estabilidade | PENDENTE | |
-| T06 | Volumes `:ro`/`:rw`, permissões e symlinks em `/data` | PENDENTE | |
-| T07 | RCON loopback interno | PENDENTE | |
-| T08 | RCON pela porta publicada + whitelist/origem | PENDENTE | |
-| T09 | Portas UDP, firewall do Windows e LAN | PENDENTE | |
-| T10 | `map_rotate` → `LOADING_MAP` → `HEALTHY` | PENDENTE | |
-| T11 | Parada graciosa + persistência + restart | PENDENTE | |
-| T12 | Recuperação automática pós-crash | PENDENTE | |
-| T13 | Acesso a arquivos/logs pelo Windows | PENDENTE | |
-| T14 | Modo online + listagem + conexão externa (condicional) | PENDENTE | |
-| T15 | Segundo modo de Docker (opcional) | PENDENTE | |
+| T01 | Ambiente, WSL2 e filesystem | PASS | Ubuntu 24.04.5 LTS em WSL2; ext4 1007G (`/dev/sdd`, 17G usados); 12 CPUs; 11 GiB RAM; Docker `29.10.2` linux/amd64, `overlayfs`, root `/var/lib/docker`. |
+| T02 | Docker + bind mount do WSL2 (anti-Docker VMM) | PASS | `busybox:1.36`; bind mount `:ro` recusou escrita (`RO_OK`); bind mount `:rw` gravou com uid/gid `1000:1000` (`RW_OK`); projeto em ext4 do WSL2. |
+| T03 | Checkout LF + testes unitários (75) | PASS | Checkout no ext4 sem CRLF; `python3 -m unittest discover -s tests/unit -v` → `Ran 75 tests ... OK` em `3.179s`. |
+| T04 | Build + inspeção da imagem | PASS | `docker compose build` OK em ~862 s (14m22s, log `/tmp/t6-win-evidence-build.log`); imagem `sha256:e6636a248f5560e653d5bed9dd5a99f87e1ec5d825b799179e543ae9d30f9dd1`, `3868335431` bytes, `linux/amd64`; `REVISION=5369`, `WINE_VERSION=11.0.0.0~noble-1`, `PLUGIN_SHA=3b1447de429e36f0d3acb289d3c85223a5851a84828daf6cdaf980d11c43f432`, `PLUGIN_PERMS=444 root:root`, `GAMESETTINGS=30`, `RECIPES=14`, `SEM_LAUNCHER=OK`, `SEM_UPDATER=OK`; `BO2_FILES=0` fora do baseline; achado `BO2_FILES=20` originalmente era baseline Plutonium (ver 8.3). |
+| T05 | MP+ZM healthy, heartbeat, plugin, estabilidade | PASS | MP `first_hb_delay=10.3s`, ZM `10.1s`; `DOCKER_HEALTH mp=healthy zm=healthy`; `loaded plugin "t6-gsc-utils" (t6-gsc-utils.dll)!`; após 60 s: MP/ZM `HEALTHY reason=heartbeat`, seq `45`/`46`, `age` ~0.2/1.6 s, `RestartCount=0`, `health=healthy`. |
+| T06 | Volumes `:ro`/`:rw`, permissões e symlinks em `/data` | PASS | `config`/`game`/`shared` com `rw=false`; `data` com `rw=true`; sondas `RO_OK`/`RW_OK`; container uid/gid `1000(t6)`; `active.cfg -> /config/server.cfg`; heartbeat -> `/opt/t6/heartbeat.gsc`; arquivos de `/data` no host `1000:1000`. |
+| T07 | RCON loopback interno | PASS | MP `127.0.0.1:4976` e ZM `127.0.0.1:4977` responderam `status` com 250 bytes (`mp_turbine`/`zm_transit`). |
+| T08 | RCON pela porta publicada + whitelist/origem | PASS | Portas publicadas `4976/udp` e `4977/udp` responderam 250 bytes a partir do WSL e do Windows (`127.0.0.1`); `docker logs` registrou `Rcon from 172.28.0.1` (gateway Docker/Windows) e `Rcon from 127.0.0.1`; whitelist/origem funcionando; senha não registrada. |
+| T09 | Portas UDP, firewall do Windows e LAN | PASS (LAN externa SKIP) | `docker port` e `ss` mostram `4976/4977/3074/3075` UDP publicados/escutando; `Get-NetUDPEndpoint` confirma as 4 portas no processo Docker; regra `t6-server UDP` criada (Inbound/Allow/UDP/4976,4977,3074,3075/Profile Any/Enabled True); IP LAN `10.160.197.13/24` em Wi-Fi com perfil `Public`; sem segundo dispositivo, LAN externa não testada; sonda local ao IP LAN respondeu 250 bytes. |
+| T10 | `map_rotate` → `LOADING_MAP` → `HEALTHY` | PASS | MP: `HEALTHY` → `LOADING_MAP` → `HEALTHY` em ~2.0 s (`map_changes` 1→2, seq reset 1); ZM: em ~3.61 s (`map_changes` 0→1, seq reset 1); respostas RCON 167/197 bytes. |
+| T11 | Parada graciosa + persistência + restart | PASS | `docker compose stop` em 2 s; MP/ZM `exit=0`, `oom=false`, log `servidor encerrado (gracioso); rc=0`; marcador `/data/t11-marker.txt` persistiu; restart voltou `healthy` em ~10 s com marcador preservado e `RestartCount=0`. |
+| T12 | Recuperação automática pós-crash | PASS | `SIGKILL` no processo do jogo; `docker events` registrou `die exitCode=1`; `restart: unless-stopped` reiniciou; recuperação MP ~11 s, ZM ~17 s; `RestartCount` +1; novo `HEALTHY` com heartbeat fresco; marcador `/data/t11-marker.txt` preservado; log `processo encerrado inesperadamente rc=-9`. |
+| T13 | Acesso a arquivos/logs pelo Windows | PASS (Explorer opcional SKIP) | UNC `\\wsl$\Ubuntu-24.04\home\gusta\t6-server\linux` acessível (`Test-Path=True`); log `instances/mp-1/data/main/logs/t6mp.log` e CFG legíveis pelo PowerShell; CFG com `grep -c '\r'=0` (LF); Explorer não aberto. |
+| T14 | Modo online + listagem + conexão externa (condicional) | SKIP | Sem chave Plutonium, IP público ou port forwarding fornecidos; não executado; não foi possível validar listagem/conexão externa neste ambiente. |
+| T15 | Segundo modo de Docker (opcional) | SKIP | Apenas Docker Desktop backend WSL 2 validado; Docker Engine/Compose nativo no WSL2 não instalado/testado; opcional e não bloqueante. |
 
-**Resumo dos tempos medidos (preencher):**
+**Resumo dos tempos medidos:**
 
 | Métrica | MP | ZM | Referência Linux |
 |---|---|---|---|
-| Build (s) | | | registrar |
-| `start` → primeiro `HEALTHY` (s) | | | ~7–10 s heartbeat; `healthy` <30 s |
-| `first_hb_delay` (s) | | | ~7–9 s |
-| Tempo até `DOCKER_HEALTH=healthy` (s) | | | <30 s |
-| `map_rotate` → `HEALTHY` (s) | | | <60 s (limite) |
-| `docker stop` gracioso (s) | | | ~1–3 s |
-| Recuperação pós-crash (s) | | | registrar |
+| Build (s) | 862 s (build único MP+ZM) | 862 s (build único MP+ZM) | registrar |
+| `start` → primeiro `HEALTHY` (s) | ~28 s (prepare/Wine ~17 s + heartbeat 10.3 s) | ~28 s (prepare/Wine ~17 s + heartbeat 10.1 s) | ~7–10 s heartbeat; `healthy` <30 s |
+| `first_hb_delay` (s) | 10.3 | 10.1 | ~7–9 s |
+| Tempo até `DOCKER_HEALTH=healthy` (s) | 5 s após início do script de espera (healthcheck) | 5 s após início do script de espera (healthcheck) | <30 s |
+| `map_rotate` → `HEALTHY` (s) | ~2.0 | ~3.61 | <60 s (limite) |
+| `docker stop` gracioso (s) | 2 | 2 | ~1–3 s |
+| Recuperação pós-crash (s) | 11 | 17 | registrar |
 
 ### 8.3 Achados e problemas
 
@@ -1141,13 +1143,21 @@ Liste cada desvio/bug/limitação encontrada, com: teste relacionado, sintoma,
 comando, trecho sanitizado de log/status, impacto (bloqueante/não bloqueante) e
 se foi corrigido (com arquivos e reteste).
 
-- `<achado 1...>`
+- **T04 — falso positivo de `BO2_FILES` (não bloqueante; documentação corrigida):** o comando original encontrou `BO2_FILES=20`, mas todos são `.ff` pequenos do baseline do próprio Plutonium em `/opt/plutonium/storage/t6.dist/zone/` (`plutonium_mp.ff`, `plutonium_zm.ff`, `ffotd_tu17_*`, traduções `*_plutonium_*.ff`), não assets do BO2. Com a exclusão de `/opt/plutonium/storage/t6.dist/*`, o resultado é `BO2_FILES=0` e `BASELINE_FF=20`; nenhuma alteração na imagem foi necessária. O comando/critério do T04 neste guia foi ajustado para separar baseline de arquivos do jogo.
+- **T04 — tamanho da imagem acima da referência Linux (não bloqueante):** `docker image inspect` no Docker Desktop/WSL2 reportou `3.868.335.431` bytes (~3,87 GB), contra ~2,86 GB no smoke Linux; build, execução, plugin e checks passaram. A diferença não foi investigada (possível diferença de content store/versão de base do Docker Desktop).
+- **T09 — LAN externa não testada (não bloqueante):** o Windows está em Wi-Fi `10.160.197.13/24` com perfil `Public`; a regra de firewall `t6-server UDP` foi criada e as portas estão publicadas/escutando. Não havia segundo dispositivo/cliente T6; a sonda ao próprio IP LAN respondeu, mas isso não substitui um teste de outra máquina — parte LAN externa marcada como `SKIP`.
+- **T13 — encoding no console do PowerShell (não bloqueante):** `Get-Content` exibiu acentos do CFG como `inst�ncia` no console; o arquivo está em UTF-8/LF (`grep -c '\r'=0`) e é lido corretamente por editores UTF-8. Usar `-Encoding utf8` no PowerShell ou editor que preserve UTF-8/LF ao editar pelo Windows.
+- **T14/T15 — não executados (não bloqueantes):** T14 ficou `SKIP` por ausência de chave/IP público/port forwarding neste teste; T15 ficou `SKIP` porque apenas o Docker Desktop backend WSL 2 foi validado e o Docker Engine nativo no WSL2 não foi instalado.
 
 ### 8.4 Alterações feitas no repositório
 
-- `<arquivos alterados e motivo; correções mínimas, se houver>`
+- `linux/docs/validacao-windows.md`: preenchido o relatório de resultados (8.1–8.5); corrigido o check do T04 para excluir o baseline `storage/t6.dist` e registrar `BASELINE_FF=20`.
+- `linux/PLAN.md`: atualizadas as seções 19.5, 19.6, 19.8 e 20 com o resultado da validação em Windows/WSL2, tempos, achados e pendências.
+- Nenhuma alteração de código, Dockerfile ou imagem foi necessária. `linux/docker-compose.yml`, `instances/`, `game/` e `shared/` permanecem locais/não commitados.
 
 ### 8.5 Pendências restantes
 
-- `<o que não foi possível testar (ex.: Docker Engine no WSL2, cliente LAN, conexão externa/CGNAT) e motivo>`
-- `<próximos passos>`
+- **T14 (online):** falta chave Plutonium válida, IP público/port forwarding e cliente/rede externa para validar listagem e conexão externa neste host Windows/WSL2; a listagem já havia sido validada em Linux em 2026-12-20 (B2), mas não foi reexecutada aqui.
+- **T09 (LAN externa):** falta segundo dispositivo/cliente T6 na mesma LAN para confirmar chegada de pacote/conexão de outra máquina; a regra de firewall e o bind/publicação local estão validados.
+- **T15 (opcional):** Docker Engine/Compose nativo dentro do WSL2 e `networkingMode=mirrored` não foram instalados/testados; repetir o subconjunto do guia se esse modo for necessário.
+- **Próximos passos:** com chave/IP público, executar T14; com segundo cliente, fechar T09; opcionalmente validar T15; manter os containers parados ao final e não commitar `linux/docker-compose.yml`/dados locais.

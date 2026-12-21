@@ -581,8 +581,10 @@ rotação do log do jogo deve preservar watchdog e admin.
   diretos de `C:\`/`/mnt/c` para `/game` ou `/data` (overhead de filesystem e
   semântica de permissões/symlinks). Use o ext4 do WSL2.
 - Medições registradas são de Linux nativo (cache quente); o fluxo WSL2 usa o
-  mesmo kernel/container e armazenamento ext4, mas a medição formal e a
-  validação prática em host Windows ficam pendentes (ver 19.5/20).
+  mesmo kernel/container e armazenamento ext4. A validação prática em host
+  Windows/WSL2 foi executada em 2026-12-21 no Docker Desktop backend WSL 2
+  (ver 19.5/19.8/20); Docker Engine nativo no WSL2 permanece opcional/não
+  executado.
 
 ## 15. Validações experimentais obrigatórias
 
@@ -1311,14 +1313,21 @@ para `/game`/`/data` não são suportados. A vertente Windows Pro foi abandonada
   `structSet`/`structGet` e `jsonSerialize`; as demais utilidades (`io::*`,
   `mysql::*`, `chat::*`, `int64::*`, `httpGet`) e as flags opcionais não foram
   testadas.
-- **Host Windows (WSL2) — pendente de validação prática:** o caminho suportado
-  é WSL2 com containers Linux e armazenamento no ext4 do WSL2 (Docker Desktop
-  backend WSL 2 ou Docker Engine/Compose dentro do WSL2); ver
-  `docs/hosts-e-desempenho.md` e os guias do `../README.md`. Containers Windows,
-  imagem nativa Windows e bind mounts de `C:\`/`/mnt/c` para `/game`/`/data` não
-  são suportados. Falta executar o guia em uma máquina Windows real (Docker
-  Desktop e Docker Engine no WSL2), medir startup/heartbeat e validar rede
-  (firewall, RCON pela porta publicada, LAN/online).
+- **Host Windows (WSL2) — validado em 2026-12-21 (Docker Desktop backend WSL
+  2):** executado em Windows build `26300.10251`, WSL `2.7.3.0`, Ubuntu
+  `24.04.5 LTS` (ext4, 12 CPUs/11 GiB), Docker Desktop `4.103.0`/Engine
+  `29.10.2`. T01–T13 executados (T09 com LAN externa `SKIP`): build (`862 s`, imagem
+  `sha256:e6636a24...`), MP+ZM `HEALTHY`/`healthy`, plugin, estabilidade 60 s,
+  volumes `:ro`/`:rw`, symlinks, RCON loopback e publicado, `map_rotate`
+  (~2,0 s MP/~3,61 s ZM), stop gracioso (2 s), restart com persistência,
+  recuperação pós-crash (11 s MP/17 s ZM, `die exitCode=1`) e acesso UNC pelo
+  Windows. T09 teve regra de firewall criada e portas publicadas, mas LAN
+  externa ficou `SKIP` (sem segundo dispositivo); T14 ficou `SKIP` (sem
+  chave/IP público/port forwarding); T15 ficou `SKIP` (Docker Engine nativo no
+  WSL2 não instalado). Achado não bloqueante: check T04 original contava 20
+  `.ff` do baseline Plutonium em `storage/t6.dist/zone`; com exclusão do
+  baseline, `BO2_FILES=0`/`BASELINE_FF=20` (guia corrigido). Relatório completo
+  em `docs/validacao-windows.md` §8 e evidências em `/tmp/t6-win-evidence`.
 
 ### 19.6 Próximas ações
 
@@ -1338,9 +1347,10 @@ para `/game`/`/data` não são suportados. A vertente Windows Pro foi abandonada
 4. **Fechamento:** com B2 externo concluído (ou aceito como limitação
    documentada), revisar os critérios da seção 17 e atualizar `PLAN.md`/README
    com as evidências finais (revisão/Wine da imagem, resultados online/admin).
-5. **Host Windows (WSL2):** validar o guia em uma máquina Windows real (Docker
-   Desktop backend WSL 2 e Docker Engine dentro do WSL2): build, MP+ZM, symlinks
-   em `/data`, healthcheck, stop/restart, firewall e RCON pela porta publicada.
+5. **Host Windows (WSL2):** validado em 2026-12-21 com Docker Desktop backend
+   WSL 2 (T01–T13; ver 19.5/19.8). Restam opcionais/não bloqueantes: Docker
+   Engine nativo dentro do WSL2, LAN externa com segundo cliente, conexão
+   online externa/RCON externo (B2) e `networkingMode=mirrored`.
 
 ### 19.7 Entregas das Etapas 2–6
 
@@ -1537,9 +1547,41 @@ t6-native-run8`): `EXIT=0`, "TODOS OS CENÁRIOS PASSARAM".
   rebuild com `PLUTONIUM_CACHE_BUST`/rollback e benchmark formal de cache
   frio/quente (não bloqueantes); utilidades do plugin `t6-gsc-utils` além de
   `typeof`/`structSet`/`structGet`/`jsonSerialize` e flags opcionais
-  `-experimental-utils`/`-debug-utils`; validação prática em host Windows/WSL2
-  (Docker Desktop backend WSL 2 ou Docker Engine no WSL2) ainda não executada
-  neste ambiente.
+  `-experimental-utils`/`-debug-utils`; Docker Engine nativo no WSL2 e
+  `networkingMode=mirrored` (opcionais; a validação em Windows/WSL2 com Docker
+  Desktop backend WSL 2 foi concluída em 2026-12-21 — ver abaixo).
+
+- **Validação Windows/WSL2 (2026-12-21; Docker Desktop backend WSL 2):**
+  ambiente Windows build `26300.10251`, WSL `2.7.3.0`, Ubuntu `24.04.5 LTS`
+  (ext4, 12 CPUs/11 GiB), Docker Desktop `4.103.0`/Engine `29.10.2`
+  linux/amd64. Evidências em `/tmp/t6-win-evidence`; relatório em
+  `docs/validacao-windows.md` §8.
+  - T01–T03: ambiente/ext4 OK; bind mount `:ro`/`:rw` OK; 75 testes unitários
+    OK (`3.179 s`).
+  - T04: build OK em `862 s`; imagem `sha256:e6636a24...`, `3868335431` bytes,
+    `REVISION=5369`, Wine `11.0.0.0~noble-1`, plugin SHA
+    `3b1447de...`/`444 root:root`, 30 gamesettings/14 recipes, sem
+    launcher/updater. Check original `BO2_FILES=20` era baseline Plutonium em
+    `storage/t6.dist/zone`; excluindo o baseline, `BO2_FILES=0`/`BASELINE_FF=20`
+    (guia corrigido). Tamanho ~3,87 GB acima da referência Linux (~2,86 GB),
+    não bloqueante e não investigado.
+  - T05: MP/ZM `HEALTHY`/`healthy`, plugin carregado, `first_hb_delay`
+    `10.3 s`/`10.1 s`; 60 s de estabilidade com seq `45`/`46` e
+    `RestartCount=0`.
+  - T06–T08: mounts `:ro`/`:rw`, uid/gid `1000`, symlinks de baseline/CFG/
+    heartbeat OK; RCON loopback e portas publicadas responderam 250 bytes;
+    `Rcon from 172.28.0.1`/`127.0.0.1` nos logs.
+  - T09: `4976/4977/3074/3075` UDP publicados/escutando; regra de firewall
+    `t6-server UDP` criada; IP LAN `10.160.197.13/24` (Wi-Fi `Public`);
+    LAN externa `SKIP` por ausência de segundo dispositivo (só sonda local).
+  - T10–T13: `map_rotate` MP ~2,0 s / ZM ~3,61 s; `docker stop` 2 s com exit 0
+    e persistência; crash `SIGKILL` → `die exitCode=1` → restart automático
+    (11 s MP/17 s ZM) com `/data` preservado; acesso UNC/logs/CFG pelo Windows
+    OK (LF preservado). T13: console PowerShell exibiu acento como `inst�ncia`,
+    arquivo permanece UTF-8/LF.
+  - T14 `SKIP` (sem chave/IP público/port forwarding); T15 `SKIP` (Docker
+    Engine nativo no WSL2 não instalado/testado). Pendências B2 externa e LAN
+    externa continuam documentadas.
 
 ## 20. Riscos e limitações conhecidas
 
@@ -1548,8 +1590,11 @@ t6-native-run8`): `EXIT=0`, "TODOS OS CENÁRIOS PASSARAM".
   containers Linux e projeto/jogo/dados no ext4 do WSL2. Containers Windows,
   imagem nativa Windows, Wine no host e bind mounts de `C:\`/`/mnt/c` para
   `/game`/`/data` não são suportados (overhead de filesystem e semântica de
-  permissões/symlinks). A validação prática em host Windows (WSL2) ainda está
-  pendente neste ambiente; ver `docs/hosts-e-desempenho.md`.
+  permissões/symlinks). A validação prática em host Windows/WSL2 foi executada
+  em 2026-12-21 com Docker Desktop backend WSL 2 (T01–T13; ver 19.5/19.8); o
+  Docker Engine nativo no WSL2, a LAN externa com segundo cliente e a conexão
+  online externa permanecem não executados/condicionais; ver
+  `docs/hosts-e-desempenho.md` e `docs/validacao-windows.md`.
 - WineHQ Stable `11.0.0.0~noble-1` (`wine-11.0`) foi validado na imagem Docker;
   o host de desenvolvimento usa Wine Staging 12.0-rc3 e divergências de
   comportamento entre versões podem existir.
