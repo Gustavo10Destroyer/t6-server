@@ -68,6 +68,288 @@ t6-server/
 
 Todos os comandos deste guia são executados dentro de `linux/`.
 
+## Estrutura de pastas e configuração manual
+
+Este é um exemplo de layout para duas instâncias independentes, **MP** e **ZM**.
+Os diretórios `game/`, `instances/`, `shared/` e `secrets/` ficam fora do Git;
+apenas `config-examples/` e `docker-compose.example.yml` são versionados.
+
+```text
+t6-server/
+└── linux/
+    ├── docker-compose.yml              # criado a partir do example (local)
+    ├── .env                            # opcional: T6MP_NET_PORT/T6ZM_NET_PORT
+    ├── game/                           # cópia original do BO2 (:ro)
+    │   ├── binkw32.dll
+    │   ├── localization.txt
+    │   ├── zone/
+    │   │   ├── all/*.ff
+    │   │   └── english/*.ff
+    │   └── ...
+    ├── shared/                         # opcional (:ro)
+    │   ├── scripts/
+    │   ├── gamesettings/
+    │   └── mods/
+    │       └── meu_mod/
+    ├── secrets/                        # opcional, somente modo online
+    │   ├── t6_server_key_mp.key
+    │   └── t6_server_key_zm.key
+    └── instances/
+        ├── mp-1/
+        │   ├── config/
+        │   │   └── server.cfg          # vira /config/server.cfg (:ro)
+        │   └── data/                   # vira /data (:rw)
+        │       └── main/logs/t6mp.log  # criado no boot do jogo
+        └── zm-1/
+            ├── config/
+            │   └── server.cfg
+            └── data/
+                └── main/logs/t6zm.log  # criado no boot do jogo
+```
+
+Você só precisa criar `instances/<id>/config/` e `instances/<id>/data/`; o
+entrypoint cria os subdiretórios e symlinks do baseline dentro de `/data`
+(`scripts/`, `gamesettings/`, `recipes/`, `mods/`, `main/logs/` etc.). O jogo
+enxerga `/data` como `storage/t6`.
+
+### O que cada pasta vira no container
+
+| Pasta no host (dentro de `linux/`) | Container | Modo | Conteúdo |
+|---|---|---|---|
+| `./game/` | `/game` | `:ro` | Arquivos originais do BO2 (`binkw32.dll`, `zone/all/*.ff`, `zone/english/*.ff` etc.). |
+| `./instances/mp-1/config/` | `/config` | `:ro` | CFG da instância (`server.cfg`). |
+| `./instances/mp-1/data/` | `/data` | `:rw` | Storage persistente: logs, scripts, gamesettings, recipes, mods etc. |
+| `./instances/zm-1/config/` | `/config` | `:ro` | CFG da instância ZM. |
+| `./instances/zm-1/data/` | `/data` | `:rw` | Storage persistente da instância ZM. |
+| `./shared/` | `/shared` | `:ro` | Scripts/gamesettings/mods compartilhados entre instâncias (opcional). |
+| `./secrets/` | `/run/secrets/` | `:ro` | Chaves do Plutonium via Docker Secrets (somente online). |
+
+Cada instância precisa de seu próprio `config/server.cfg` e de seu próprio
+`data/`; nunca compartilhe `/data` entre MP e ZM. O nome `instances/mp-1` é só
+um exemplo: você pode usar `instances/principal`, `instances/zm-eventos` etc.,
+desde que ajuste os caminhos no Compose/`docker run`.
+
+### Passo a passo manual
+
+#### 1. Crie o layout e copie os CFGs de exemplo
+
+No Linux ou no terminal do Ubuntu (WSL), dentro de `linux/`:
+
+```bash
+git clone https://github.com/Gustavo10Destroyer/t6-server.git
+cd t6-server/linux
+
+mkdir -p instances/mp-1/config instances/mp-1/data \
+         instances/zm-1/config instances/zm-1/data \
+         shared/scripts shared/gamesettings shared/mods game
+cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
+cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
+cp docker-compose.example.yml docker-compose.yml
+```
+
+No Windows, faça isso **dentro do WSL** (`~/t6-server/linux`), não em `C:\`.
+Pelo Explorer/VS Code, a pasta aparece em
+`\\wsl$\Ubuntu-24.04\home\<usuario>\t6-server\linux`.
+
+#### 2. Coloque os arquivos originais do BO2 em `game/`
+
+Copie a instalação de PC do jogo para `./game` (o container monta somente
+leitura):
+
+```bash
+# Linux/WSL, a partir de linux/
+rsync -a /caminho/do/bo2/ game/
+# ou: cp -a /caminho/do/bo2/. game/
+```
+
+No Windows/WSL, se o jogo estiver em `D:\SteamLibrary\...`:
+
+```bash
+cp -a /mnt/d/SteamLibrary/steamapps/common/"Call of Duty Black Ops II"/. game/
+```
+
+Confira o mínimo esperado:
+
+```bash
+test -f game/binkw32.dll && echo binkw32=OK
+find game/zone/all -maxdepth 1 -name '*.ff' | wc -l
+find game/zone/english -maxdepth 1 -name '*.ff' | wc -l
+```
+
+#### 3. Edite os CFGs de cada instância
+
+Edite `instances/mp-1/config/server.cfg` e
+`instances/zm-1/config/server.cfg`. Cada arquivo é a configuração completa
+daquela instância. Os campos obrigatórios/importantes são:
+
+```cfg
+set sv_hostname "T6 MP Exemplo"
+set g_log "logs/t6mp.log"
+set g_logSync 2
+set rcon_password "TROQUE-ESTA-SENHA"
+set rcon_localhost_bypass 0
+rconWhitelistAdd "127.0.0.1"
+rconWhitelistAdd "172.28.0.1"
+set sv_maprotation "execgts tdm.cfg map mp_turbine"
+```
+
+- Use um `g_log` **único por instância** (`logs/t6mp.log` no MP,
+  `logs/t6zm.log` no ZM); o arquivo final fica em
+  `instances/<id>/data/main/logs/<arquivo>`.
+- `rcon_password` não pode ficar vazio; os exemplos usam um placeholder.
+- `rconWhitelistAdd` é um **comando** (sem `set`). O IP `172.28.0.1` é o
+  gateway fixo da rede `t6net` do Compose de exemplo; se você usar outra rede,
+  ajuste ou remova esse IP e adicione os IPs autorizados.
+- `g_logSync 2` é obrigatório para o watchdog detectar o heartbeat.
+- O CFG de ZM usa `zclassic`/`zm_transit` e `logs/t6zm.log`.
+
+#### 4. Ajuste permissões e recursos opcionais
+
+O container roda como uid/gid `1000`. Em Linux/WSL (ext4), dê escrita ao
+`/data` de cada instância:
+
+```bash
+sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data
+```
+
+`game/`, `config/` e `shared/` só precisam ser legíveis (normalmente
+`0755`/`0644`). Opcionalmente, coloque scripts, gamesettings ou mods em
+`shared/`; eles aparecem em `/shared` somente leitura e são ligados em `/data`
+sem sobrescrever arquivos seus.
+
+Para modo online, crie `secrets/` fora do Git e proteja as chaves:
+
+```bash
+mkdir -p secrets && chmod 700 secrets
+# copie a chave para secrets/t6_server_key_mp.key (e/ou ..._zm.key)
+chmod 600 secrets/*.key
+```
+
+#### 5. Construa a imagem
+
+Ainda em `linux/`:
+
+```bash
+docker compose -f docker-compose.example.yml config >/dev/null && echo COMPOSE_OK
+docker compose build
+```
+
+Isso gera a imagem `t6-server:latest` (ou use
+`docker build -t t6-server:latest .`). O primeiro build baixa o Plutonium, o
+plugin e as dependências do Wine; builds seguintes usam cache.
+
+#### 6. Configure e suba o container
+
+**Opção A — Compose (recomendado):** edite o `docker-compose.yml` copiado. Para
+cada serviço, ajuste `container_name`, `environment`, `ports` e `volumes` ao
+layout escolhido. Exemplo do serviço MP:
+
+```yaml
+services:
+  t6mp:
+    image: t6-server:latest
+    container_name: t6mp
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      T6_MODE: t6mp
+      SERVER_CFG: server.cfg
+      NET_PORT: "4976"
+      LAN_MODE: "1"
+    ports:
+      - "4976:4976/udp"
+      - "3074:3074/udp"
+    volumes:
+      - ./game:/game:ro
+      - ./instances/mp-1/config:/config:ro
+      - ./instances/mp-1/data:/data
+      - ./shared:/shared:ro
+    networks:
+      - t6net
+```
+
+Mantenha a rede `t6net` com gateway `172.28.0.1` se o CFG usar
+`rconWhitelistAdd "172.28.0.1"`; para o ZM use `T6_MODE: t6zm`,
+`NET_PORT: "4977"`, `instances/zm-1/...` e portas `4977:4977/udp` +
+`3075:3074/udp`. Depois:
+
+```bash
+docker compose config >/dev/null && echo COMPOSE_OK
+docker compose up -d
+docker compose ps
+```
+
+**Opção B — `docker run` manual (sem Compose):** crie a rede com o mesmo
+gateway usado no CFG e rode uma instância por container:
+
+```bash
+docker network create --subnet 172.28.0.0/24 --gateway 172.28.0.1 t6net 2>/dev/null || true
+
+docker run -d --name t6mp \
+  --restart unless-stopped \
+  --stop-timeout 30 \
+  --network t6net \
+  -e T6_MODE=t6mp \
+  -e SERVER_CFG=server.cfg \
+  -e NET_PORT=4976 \
+  -e LAN_MODE=1 \
+  -p 4976:4976/udp \
+  -p 3074:3074/udp \
+  -v "$PWD/game:/game:ro" \
+  -v "$PWD/instances/mp-1/config:/config:ro" \
+  -v "$PWD/instances/mp-1/data:/data" \
+  -v "$PWD/shared:/shared:ro" \
+  t6-server:latest
+```
+
+Para subir o ZM manualmente, repita trocando `--name t6zm`,
+`-e T6_MODE=t6zm`, `-e NET_PORT=4977`, as portas para `-p 4977:4977/udp` e
+`-p 3075:3074/udp`, e os volumes para `instances/zm-1/config` e
+`instances/zm-1/data`. Se não usar a rede `t6net` acima, ajuste o
+`rconWhitelistAdd` do CFG para o gateway da rede usada.
+
+#### 7. Verifique, pare e reinicie
+
+```bash
+docker compose ps
+docker inspect --format '{{.State.Health.Status}}' t6mp t6zm
+docker compose logs -f --tail=100 t6mp
+```
+
+O primeiro boot leva alguns segundos (Wine + carregamento do mapa); o
+`HEALTHCHECK` tem `start-period=60s`. Quando os containers estiverem
+`healthy`, os logs do jogo estarão em:
+
+```text
+instances/mp-1/data/main/logs/t6mp.log
+instances/zm-1/data/main/logs/t6zm.log
+```
+
+Parada graciosa e nova subida:
+
+```bash
+docker compose stop
+docker compose up -d
+# com docker run manual: docker stop t6mp && docker start t6mp
+```
+
+#### 8. Criar uma segunda instância do mesmo modo
+
+Para adicionar, por exemplo, um segundo MP, duplique a estrutura e ajuste os
+pontos únicos:
+
+```text
+instances/mp-2/
+├── config/server.cfg      # g_log "logs/t6mp2.log", sv_hostname próprio
+└── data/
+```
+
+No serviço/container novo, use `container_name: t6mp-2`, `NET_PORT` diferente
+(ex.: `4980`), portas `4980:4980/udp` e `3076:3074/udp`, e os volumes
+apontando para `instances/mp-2/config` e `instances/mp-2/data`. Nunca reutilize
+o mesmo `NET_PORT`, o mesmo `container_name`, o mesmo log ou o mesmo `/data`
+entre instâncias.
+
 ## Começando com host Linux
 
 ### 1. Clone e crie o layout
