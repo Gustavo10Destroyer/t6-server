@@ -1,8 +1,9 @@
 # PLAN — t6-server (vertente Linux AMD64 em Docker)
 
-> **Escopo deste plano:** vertente **Linux** (`linux/`). Visão geral do
-> repositório em `../README.md`; vertente Windows Pro (containers Windows)
-> em `../windows/README.md`. Caminhos e comandos neste arquivo assumem `linux/`
+> **Escopo deste plano:** imagem **Linux** (`linux/`), executável em host Linux
+> AMD64 e em host Windows via WSL2 com containers Linux. Visão geral e guias de
+> início em `../README.md`; hosts suportados e armazenamento em
+> `docs/hosts-e-desempenho.md`. Caminhos e comandos neste arquivo assumem `linux/`
 > como diretório atual.
 >
 > **Fonte de verdade desta vertente.** Este arquivo deve permitir que qualquer agente
@@ -32,13 +33,17 @@
 > o banco e o ambiente de teste foram descartados. Permanecem abertos apenas a
 > conexão externa de B2 (jogadores/RCON externos, sem IP público) e a validação
 > com cliente de jogo real (o B3 usou linhas de log simuladas para eventos de
-> jogador; ver 19.4/19.5). **Escopo:** imagem Linux-only
-> (Docker Engine em Linux nativo); host Windows/WSL2/Docker Desktop fora do
-> escopo desta imagem.
-> **Última atualização:** 2026-12-20
+> jogador; ver 19.4/19.5). **Hosts suportados:** host Linux AMD64 (Docker
+> Engine) e host Windows via WSL2 com containers Linux (Docker Desktop backend
+> WSL 2 ou Docker Engine dentro do WSL2), mantendo projeto, jogo e dados no
+> ext4 do WSL2. Containers Windows, imagem nativa Windows e bind mounts de
+> `C:\`/`/mnt/c` estão fora do escopo; a vertente Windows Pro foi abandonada
+> em 2026-12-21 (ver 19.4).
+> **Última atualização:** 2026-12-21
 > **Próxima ação:** validação de conexão externa de B2 quando houver IP público;
-> validação com cliente de jogo real (LAN) e itens opcionais não bloqueantes
-> (cache-bust/benchmark, vertente Windows Pro).
+> validação com cliente de jogo real (LAN); validação prática do guia de host
+> Windows (WSL2) em máquina Windows e itens opcionais não bloqueantes
+> (cache-bust/benchmark).
 
 ---
 
@@ -53,13 +58,14 @@ credenciais, scripts e dados persistentes independentes. Os arquivos originais d
 são compartilhados entre instâncias por volume somente leitura, sem duplicação e sem
 incorporação à imagem.
 
-**Escopo:** esta imagem é **Linux-only** — host Linux nativo com Docker Engine
-sobre filesystem Linux local (ext4/xfs). Onde o jogo original é montado de fora
-como bind `:ro`, o filesystem local Linux oferece o desempenho necessário para
-carregar os `.ff` e manter o Wine. Hosts Windows/WSL2/Docker Desktop estão fora
-do escopo (overhead alto de filesystem com o jogo fora da imagem e execução via
-Wine). A vertente para host **Windows Pro**, com containers Windows e **sem
-Wine**, fica em `../windows/README.md` (a desenvolver).
+**Hosts suportados:** host Linux AMD64 (Docker Engine + Compose v2) e host
+Windows via WSL2 com containers Linux (Docker Desktop backend WSL 2 + WSL
+Integration ou Docker Engine/Compose dentro do WSL2), mantendo projeto, jogo,
+`game/`, `instances/` e `shared/` no filesystem Linux (ext4) do WSL2, fora de
+`C:\`/`/mnt/c`. O filesystem local oferece o desempenho necessário para carregar
+os `.ff` e manter o Wine. Containers Windows, imagem nativa Windows e Wine no
+host não são suportados; a vertente Windows Pro foi abandonada em 2026-12-21
+(imagens Server Core pesadas demais — ver 19.4).
 
 ## 2. Requisitos gerais
 
@@ -86,10 +92,13 @@ Wine**, fica em `../windows/README.md` (a desenvolver).
 
 ## 3. Decisões arquiteturais consolidadas
 
-- Imagem única Linux AMD64 para `t6mp` e `t6zm`, em host Linux nativo (Docker
-  Engine); WSL2/Docker Desktop fora do escopo desta imagem.
-- Vertente separada para host Windows Pro com containers Windows, sem Wine (não
-  faz parte desta imagem).
+- Imagem única Linux AMD64 para `t6mp` e `t6zm`, executável em host Linux
+  AMD64 (Docker Engine) e em host Windows via WSL2 com containers Linux
+  (Docker Desktop backend WSL 2 ou Docker Engine no WSL2), com armazenamento no
+  ext4 do WSL2.
+- Vertente Windows Pro com containers Windows abandonada em 2026-12-21
+  (imagens Server Core pesadas demais); sem imagem nativa Windows e sem Wine no
+  host.
 - Wine headless; Xvfb somente após validação.
 - Ubuntu LTS + i386 + WineHQ Stable.
 - Multi-stage build.
@@ -124,42 +133,41 @@ Mudanças arquiteturais exigem investigação e registro neste arquivo.
 ```text
 t6-server/
 ├── README.md
+├── .gitattributes
 ├── .gitignore
-├── linux/
-│   ├── Dockerfile
-│   ├── docker-compose.example.yml
-│   ├── .dockerignore
-│   ├── README.md
-│   ├── PLAN.md
-│   ├── src/
-│   │   ├── entrypoint.sh
-│   │   ├── t6-supervisor/
-│   │   │   ├── __main__.py
-│   │   │   ├── config.py
-│   │   │   ├── prepare.py
-│   │   │   ├── supervisor.py
-│   │   │   ├── watchdog.py
-│   │   │   └── status.py
-│   │   ├── heartbeat.gsc
-│   │   └── healthcheck.py
-│   ├── config-examples/
-│   │   ├── t6mp.cfg
-│   │   └── t6zm.cfg
-│   ├── tests/
-│   │   ├── unit/
-│   │   └── integration/
-│   └── docs/
-│       ├── iw4madmin.md
-│       ├── linux-only.md
-│       └── troubleshooting.md
-└── windows/
-    └── README.md
+└── linux/
+    ├── Dockerfile
+    ├── docker-compose.example.yml
+    ├── .dockerignore
+    ├── README.md
+    ├── PLAN.md
+    ├── src/
+    │   ├── entrypoint.sh
+    │   ├── t6-supervisor/
+    │   │   ├── __main__.py
+    │   │   ├── config.py
+    │   │   ├── prepare.py
+    │   │   ├── supervisor.py
+    │   │   ├── watchdog.py
+    │   │   └── status.py
+    │   ├── heartbeat.gsc
+    │   └── healthcheck.py
+    ├── config-examples/
+    │   ├── t6mp.cfg
+    │   └── t6zm.cfg
+    ├── tests/
+    │   ├── unit/
+    │   └── integration/
+    └── docs/
+        ├── hosts-e-desempenho.md
+        ├── iw4madmin.md
+        └── troubleshooting.md
 ```
 
-A reestruturação de 2026-12-20 separou a vertente Linux em `linux/` (contexto de
-build e diretório de trabalho autocontido: Dockerfile, fontes, testes, exemplos e
-docs) da vertente Windows Pro (containers Windows) em `windows/` (ainda sem
-implementação). A raiz guarda apenas a visão geral e o `.gitignore` comum.
+`linux/` é o contexto de build e o diretório de trabalho autocontido (Dockerfile,
+fontes, testes, exemplos e docs). A raiz guarda a visão geral/guias de início e
+arquivos comuns (`.gitignore` e `.gitattributes`). A vertente Windows Pro
+(`windows/`) foi removida em 2026-12-21 após a decisão de abandoná-la (ver 19.4).
 
 Ajustes exigem justificativa técnica registrada. Código modular, legível, sem
 abstrações desnecessárias. `config.py` (validação de env + parser de CFG) e
@@ -563,15 +571,18 @@ rotação do log do jogo deve preservar watchdog e admin.
 
 ## 14. Desempenho e compatibilidade
 
-- **Escopo Linux-only:** Linux nativo com Docker Engine em filesystem local
-  (ext4/xfs), bind mounts ou named volumes; é o cenário suportado e validado.
-- **Fora do escopo desta imagem:** Windows/WSL2/Docker Desktop — o overhead de
-  filesystem (especialmente com `/game` externo montado) torna carga de mapa e
-  execução lentas demais; não há suporte nem validação planejada aqui. A
-  vertente para host Windows Pro, com containers Windows e sem Wine, fica em
-  `../windows/README.md` (a desenvolver).
-- Medir startup e carga de mapa em Linux nativo (cache frio/quente); não
-  presumir equivalência com ambientes fora do escopo.
+- **Hosts suportados:** Linux AMD64 com Docker Engine + Compose v2 em
+  filesystem local (ext4/xfs) e Windows via WSL2 com containers Linux (Docker
+  Desktop backend WSL 2 + WSL Integration ou Docker Engine/Compose dentro do
+  WSL2), com projeto, `game/`, `instances/` e `shared/` no ext4 do WSL2
+  (`~/t6-server`).
+- **Fora do escopo:** containers Windows, imagem nativa Windows e Wine no host
+  (vertente Windows Pro abandonada em 2026-12-21 — ver 19.4); bind mounts
+  diretos de `C:\`/`/mnt/c` para `/game` ou `/data` (overhead de filesystem e
+  semântica de permissões/symlinks). Use o ext4 do WSL2.
+- Medições registradas são de Linux nativo (cache quente); o fluxo WSL2 usa o
+  mesmo kernel/container e armazenamento ext4, mas a medição formal e a
+  validação prática em host Windows ficam pendentes (ver 19.5/20).
 
 ## 15. Validações experimentais obrigatórias
 
@@ -631,7 +642,7 @@ Checklist detalhado (resultados na seção 19):
       cache quente: primeiro heartbeat ~7,4–7,8 s com symlink farm; permissões
       validadas via `uid/gid`, testes de prepare e smoke Docker B1 com uid 1000,
       bind ext4 e named volume; benchmark formal de cache frio/quente não
-      executado; WSL2/Docker Desktop fora do escopo).
+      executado; host Windows/WSL2 ainda sem validação prática de runtime).
 
 ## 16. Etapas de implementação
 
@@ -713,8 +724,8 @@ Checklist detalhado (resultados na seção 19):
       `docs/iw4madmin.md`; ambiente descartável removido após o teste; cliente
       de jogo real não testado).
 - [x] Documentar armazenamento e permissões.
-- [x] Documentar deployment em Linux (host Windows/WSL2 fora do escopo; ver
-      `docs/linux-only.md`).
+- [x] Documentar deployment em host Linux e host Windows (WSL2) no README da
+      raiz e em `docs/hosts-e-desempenho.md`.
 - [x] Documentar atualização e rollback.
 
 ### Etapa 6 — Testes e revisão final
@@ -734,8 +745,8 @@ Checklist detalhado (resultados na seção 19):
 - [x] Validar persistência dos dados (restart da mesma instância no smoke nativo
       e no Docker B1 com log persistente e novo heartbeat; `/run/t6` efêmero).
 - [ ] Avaliar desempenho — parcial: medido em Linux nativo (startup/heartbeat);
-      benchmark formal de cache frio/quente em Docker não bloqueante;
-      WSL2/Docker Desktop fora do escopo.
+      benchmark formal de cache frio/quente em Docker não bloqueante; host
+      Windows/WSL2 sem medição prática de runtime até o momento.
 - [x] Revisar segurança e exposição de credenciais.
 - [x] Revisar organização e qualidade do código.
 - [x] Consolidar documentação.
@@ -867,7 +878,8 @@ de integração nativa com Wine e arquivos reais do jogo nos cenários `mp`, `zm
 plugin `t6-gsc-utils` v3.1.1 carregado em MP e ZM; MP+ZM simultâneos, binds
 `:ro`, named volume, healthcheck, RCON/whitelist, `docker stop` gracioso,
 restart pós-crash e persistência) e documentação (`README.md`,
-`docs/iw4madmin.md`, `docs/linux-only.md`, `docs/troubleshooting.md`).
+`docs/iw4madmin.md`, `docs/hosts-e-desempenho.md`, `docs/troubleshooting.md`;
+escopo de hosts atualizado em 2026-12-21 — ver 19.4).
 **B2 parcial (2026-12-20):** com chave real (`LAN_MODE=0`,
 `SERVER_KEY_FILE`) e sem IP público, MP e ZM apareceram na lista pública do
 Plutonium (`https://plutonium.pw/api/servers`) no IP público de saída (CGNAT) e
@@ -889,9 +901,12 @@ com o admin parado; admin, banco e ambiente foram removidos depois.
 Pendências restantes: conexão externa de B2 quando houver IP público, validação
 com cliente de jogo real (eventos de jogador no admin foram simulados no B3) e
 itens opcionais não bloqueantes.
-**Escopo Linux-only:** hosts Windows/WSL2/Docker Desktop estão fora do escopo
-desta imagem; a vertente para Windows Pro com containers Windows e sem Wine fica
-em `../windows/README.md` (a desenvolver).
+**Hosts (atualizado em 2026-12-21):** a imagem roda em host Linux AMD64 e em
+host Windows via WSL2 com containers Linux (Docker Desktop backend WSL 2 ou
+Docker Engine/Compose dentro do WSL2), com projeto, jogo e dados no ext4 do
+WSL2. Containers Windows, imagem nativa Windows e bind mounts de `C:\`/`/mnt/c`
+para `/game`/`/data` não são suportados. A vertente Windows Pro foi abandonada
+(ver decisão em 19.4).
 
 ### 19.2 Ambiente de desenvolvimento observado (2026-12-20)
 
@@ -958,7 +973,7 @@ em `../windows/README.md` (a desenvolver).
 | E19 | IW4M-Admin | confirmado (2026-12-20) | **Teste real com IW4M-Admin `2026.11.23.2`** em ambiente descartável (admin nativo + `t6mp`/`t6zm` em Docker na rede `172.28.0.0/24`, gateway `172.28.0.1`, `LAN_MODE=1`, portas 1:1 `4976`/`4977`): `ManualLogPath` leu os dois logs; RCON pela porta publicada aceito com `Rcon from 172.28.0.1`; parser `Plutonium T6 Parser (2024)`; heartbeat ignorado sem erro de parse; comandos `help`/`fastrestart` pelo console do webfront (Owner) e `tell`/`status` aceitos; login do webfront (Client ID + senha) → HTTP 200, cookie e `/Console` 200; restart do admin com log existente recarregou MP/ZM e webfront; `copytruncate` do log MP (67.586 → 0 B, heartbeats no offset 0, evento pós-truncamento lido); admin parado → servidores `running/healthy`. Achados: bug SQLite de instalação limpa (issue #421; contorno: inicializar com `2026.2.4.1-prerelease` e sobrepor `2026.11.23.2` preservando `Configuration/IW4MAdminSettings.json` e `Database/Database.db`); `Webfront.BindUrl` ignora o host (`ListenAnyIP` → `*:1624`); ruído `Unobserved task exception ... IServiceProvider` do webfront/Blazor no log do admin. Limitação: sem cliente de jogo real (eventos via linhas `J;`/`say;` simuladas); ambiente/admin descartados após o teste. |
 | E20 | Compartilhamento `:ro` | confirmado | Script compartilhado via symlink em `/data/scripts/` carrega; heartbeat via symlink para diretório `:ro` funciona. Entrypoint implementa `/shared/{scripts,mods/<nome>,gamesettings}` sem sobrescrever `/data` (testes unitários). Smoke nativo run8 (cenário `mod`, `FS_GAME=mods/t6probe`): script compartilhado da raiz e do mod executados (`T6_SHARED_SCRIPT_OK`/`T6_SHARED_MOD_SCRIPT_OK`), gamesettings linkado, log em `/data/mods/t6probe/logs/`. |
 | E21 | Anúncio de portas | parcial (B2) | **Online (2026-12-20):** com `-key` real e `LAN_MODE=0`, MP e ZM apareceram em `https://plutonium.pw/api/servers` com o IP público de saída (CGNAT) e `port: 4976` (`net_port`), mesmo com portas publicadas remapeadas (`14977:4976/udp`, `14976:4976/udp`); ZM com `4976:4976/udp` também anunciou `4976`. O `hostname` é o nome registrado na chave (não `sv_hostname`; o Plutonium substitui o `sv_hostname` ao obter os dados da chave e o browser confia no Plutonium) e `game` segue a categoria da chave (`t6zm` mesmo rodando `t6mp`); `map`/`gametype`/`maxplayers` refletem a instância. O master anunciou só a porta 4976 (não 3074). Conclusão: online exige 1:1 (`NET_PORT:NET_PORT/udp`); remapeamento só em LAN. `NET_PORT` implementado (padrão 4976; faixa 1024–65535, exceto 3074) e Compose de exemplo com MP 4976 / ZM 4977 via `T6MP_NET_PORT`/`T6ZM_NET_PORT`, permitindo múltiplas instâncias online. Conexão externa/RCON externo não testados (sem IP público). Em LAN: bind UDP interno `0.0.0.0:<NET_PORT>` + `0.0.0.0:3074`; RCON pela porta publicada do Docker (`14976:4976/udp`) validado no smoke B1 (origem gateway bloqueada antes da whitelist e aceita após `rconWhitelistAdd`). |
-| E22 | Desempenho/permissões | parcial | Linux nativo cache quente: primeiro heartbeat ~7,4 s (MP) e ~7,7 s (ZM) com symlink farm/prefixo existente; Docker B1 em Linux nativo: uid 1000, bind ext4 e named volume funcionais, healthcheck `healthy`, shutdown gracioso; benchmark formal de cache frio/quente não executado. WSL2/Docker Desktop fora do escopo. |
+| E22 | Desempenho/permissões | parcial | Linux nativo cache quente: primeiro heartbeat ~7,4 s (MP) e ~7,7 s (ZM) com symlink farm/prefixo existente; Docker B1 em Linux nativo: uid 1000, bind ext4 e named volume funcionais, healthcheck `healthy`, shutdown gracioso; benchmark formal de cache frio/quente não executado; host Windows/WSL2 sem validação prática de runtime. |
 | E23 | Plugin `t6-gsc-utils` | confirmado | Release `v3.1.1` (`t6-gsc-utils.dll`, 8.859.136 bytes, SHA256 `3b1447de...f432`, PE32 i386). Instalado em `/opt/plutonium/plugins/t6-gsc-utils.dll` (`0444`, dir `0555`). Teste nativo (`/tmp/opencode/t6-gsc-utils-probe.log`, `EXIT=0`, run12) e smoke Docker B1 (smoke7, MP e ZM): log do supervisor exibe `loaded plugin "t6-gsc-utils" (t6-gsc-utils.dll)!` no início (linha 10 no Docker, antes da 1ª linha `Plutonium r5369 >`); script GSC de probe via `/shared/scripts/t6_gsc_utils_probe.gsc` chama `typeof(1)`, `structSet`/`structGet` e `jsonSerialize` e grava `T6_GSC_UTILS_OK` no game log de MP e ZM. |
 
 ### 19.4 Decisões e achados
@@ -1059,14 +1074,24 @@ em `../windows/README.md` (a desenvolver).
   gracioso, exit 0, `ShutdownGame:`); espera até `STOP_GRACE_PERIOD`; fallback
   `SIGTERM`/`SIGKILL` no grupo do processo + `wineserver -k`. `SIGINT` não é
   usado para gracioso.
-- **Escopo Linux-only (decisão 2026-12-20)**: esta imagem é focada em host Linux
-  nativo (Docker Engine sobre ext4/xfs). Hosts Windows/WSL2/Docker Desktop estão
-  fora do escopo: o overhead de filesystem com o jogo montado de fora torna carga
-  de mapa e execução lentas demais. A vertente para **Windows Pro**, com
-  containers Windows e **sem Wine**, fica em `../windows/README.md` (a desenvolver).
-  `docs/wsl2-docker-desktop.md`
-  foi substituído por `docs/linux-only.md`; README/troubleshooting e critérios de
-  B3/desempenho foram ajustados.
+- **Fim da vertente Windows Pro e suporte a host Windows via WSL2 (decisão
+  2026-12-21):** a vertente Windows Pro (containers Windows) foi abandonada
+  porque a imagem base Server Core é pesada demais; `windows/` e o
+  `windows/AGENT_PROMPT.md` foram removidos. A única vertente passa a ser a
+  imagem Linux, suportada em host Linux AMD64 (Docker Engine) e em host Windows
+  via WSL2 com containers Linux (Docker Desktop backend WSL 2 + WSL Integration
+  ou Docker Engine/Compose dentro do WSL2), mantendo projeto, jogo, `game/` e
+  `instances/` no ext4 do WSL2 (`~/t6-server`), nunca em `/mnt/c`. Containers
+  Windows, imagem nativa Windows e bind mounts diretos de `C:\`/`/mnt/c` para
+  `/game`/`/data` continuam fora do escopo (desempenho e semântica de
+  permissões/symlinks). `docs/linux-only.md` foi renomeado para
+  `docs/hosts-e-desempenho.md` e reescrito; `README.md` da raiz virou o guia de
+  início para os dois hosts; `troubleshooting.md`, `linux/README.md` e o Compose
+  foram ajustados; `.gitattributes` fixa LF para evitar CRLF em checkouts
+  Windows. A decisão anterior de 2026-12-20 (escopo Linux-only, vertente Windows
+  Pro) fica substituída. **Pendência:** o guia de host Windows (WSL2) foi
+  escrito e revisado estaticamente, mas ainda não foi executado em uma máquina
+  Windows real neste ambiente.
 - **B1 — build/smoke iniciais (2026-12-20)**: primeiro build falhou porque a base
   Ubuntu 24.04 já tem usuário/grupo `ubuntu` com uid/gid 1000; o Dockerfile agora
   remove o usuário/grupo 1000 existentes antes de criar `t6`. Build inicial OK:
@@ -1286,10 +1311,14 @@ em `../windows/README.md` (a desenvolver).
   `structSet`/`structGet` e `jsonSerialize`; as demais utilidades (`io::*`,
   `mysql::*`, `chat::*`, `int64::*`, `httpGet`) e as flags opcionais não foram
   testadas.
-- **Fora do escopo desta imagem:** hosts Windows/WSL2/Docker Desktop — o overhead
-  de filesystem com o jogo original montado de fora torna carga de mapa e
-  execução lentas demais. A vertente para **Windows Pro**, com containers
-  Windows e **sem Wine**, fica em `../windows/README.md` (a desenvolver).
+- **Host Windows (WSL2) — pendente de validação prática:** o caminho suportado
+  é WSL2 com containers Linux e armazenamento no ext4 do WSL2 (Docker Desktop
+  backend WSL 2 ou Docker Engine/Compose dentro do WSL2); ver
+  `docs/hosts-e-desempenho.md` e os guias do `../README.md`. Containers Windows,
+  imagem nativa Windows e bind mounts de `C:\`/`/mnt/c` para `/game`/`/data` não
+  são suportados. Falta executar o guia em uma máquina Windows real (Docker
+  Desktop e Docker Engine no WSL2), medir startup/heartbeat e validar rede
+  (firewall, RCON pela porta publicada, LAN/online).
 
 ### 19.6 Próximas ações
 
@@ -1309,8 +1338,9 @@ em `../windows/README.md` (a desenvolver).
 4. **Fechamento:** com B2 externo concluído (ou aceito como limitação
    documentada), revisar os critérios da seção 17 e atualizar `PLAN.md`/README
    com as evidências finais (revisão/Wine da imagem, resultados online/admin).
-5. **Vertente Windows Pro (containers Windows):** implementação separada em
-   `../windows/` (sem Wine, fora do escopo da vertente Linux).
+5. **Host Windows (WSL2):** validar o guia em uma máquina Windows real (Docker
+   Desktop backend WSL 2 e Docker Engine dentro do WSL2): build, MP+ZM, symlinks
+   em `/data`, healthcheck, stop/restart, firewall e RCON pela porta publicada.
 
 ### 19.7 Entregas das Etapas 2–6
 
@@ -1319,7 +1349,7 @@ em `../windows/README.md` (a desenvolver).
 | 2 — Estrutura e build | `Dockerfile` multi-stage (estágio `plutonium`: updater v0.4.5, T6ServerConfigs e plugin `t6-gsc-utils` v3.1.1 fixados por SHA256, baseline `t6.dist` com 70 arquivos, `REVISION`, remoção de launcher/VibeCheck e `a-w` aplicado no build; estágio `runtime`: Ubuntu 24.04/i386, `winehq-stable`, Python 3, `tini`, usuário `t6` 1000, `WINE_VERSION`, `EXPOSE`, `HEALTHCHECK`); `.dockerignore`; `.gitignore`. | Código completo; build/smoke Docker B1 validados (imagem 2,86 GB, revisão 5369, WineHQ Stable 11.0.0.0~noble-1; `/opt/plutonium` 97 arquivos/61,5 MB; plugin v3.1.1 em `plugins/`). |
 | 3 — Entrypoint e isolamento | `src/entrypoint.sh` (umask, remove `DISPLAY`/`WAYLAND_DISPLAY`, `exec` supervisor via `tini`); `__main__.py` (flags internas de caminho para testes); `config.py` (envs operacionais, parser de CFG, validação de `g_log`/`g_logSync`/`rcon_password`, rejeição de `set rconWhitelistAdd/Remove`, `SERVER_KEY`/`SERVER_KEY_FILE`, `FS_GAME`, `NET_PORT` 1024–65535 exceto 3074); `prepare.py` (validação de `/game`/`t6.dist`/`/shared`, `/data`, baseline symlink farm sem sobrescrever, `active.cfg` atômico, heartbeat reservado, shared sem sobrescrever, criação do diretório do log, `wineboot -i` com marcador e sanitização de env, `runtime.json` 0600). | Completo e coberto por testes unitários/nativos/Docker B1. |
 | 4 — Supervisor e recuperação | `supervisor.py` (processo em grupo próprio, sinais, RCON `quit` com reenvio a cada 0,5 s, fallback SIGTERM/SIGKILL + `wineserver -k`, timeout de spawn, códigos de saída, publicação de status, limpeza); `watchdog.py` (leitura incremental, EOF inicial, parcial, truncamento, inode, conteúdo antigo, marcadores de mapa, máquina de estados, timeout monotônico, snapshot); `status.py` (JSON atômico e payload); `healthcheck.py` (somente `status.json`). | Completo e coberto por testes unitários/nativos/Docker B1. |
-| 5 — Integração e deployment | `docker-compose.example.yml` (MP/ZM, `NET_PORT` e portas 1:1 via `T6MP_NET_PORT`/`T6ZM_NET_PORT`, `:ro`, `data`, shared, envs, secrets comentados, `restart`, `stop_grace_period`, logging limitado); `config-examples/t6mp.cfg` e `t6zm.cfg` (`rconWhitelistAdd` sem `set`); `README.md`; `docs/iw4madmin.md`; `docs/linux-only.md`; `docs/troubleshooting.md`. | Arquivos completos; unit/nativo/Docker B1 validados; B2 parcial (listagem online validada; conexão externa pendente); admin real (B3) validado em 2026-12-20 (`2026.11.23.2`, ambiente descartável removido). |
+| 5 — Integração e deployment | `docker-compose.example.yml` (MP/ZM, `NET_PORT` e portas 1:1 via `T6MP_NET_PORT`/`T6ZM_NET_PORT`, `:ro`, `data`, shared, envs, secrets comentados, `restart`, `stop_grace_period`, logging limitado); `config-examples/t6mp.cfg` e `t6zm.cfg` (`rconWhitelistAdd` sem `set`); `README.md`; `docs/iw4madmin.md`; `docs/hosts-e-desempenho.md`; `docs/troubleshooting.md`. | Arquivos completos; unit/nativo/Docker B1 validados; B2 parcial (listagem online validada; conexão externa pendente); admin real (B3) validado em 2026-12-20 (`2026.11.23.2`, ambiente descartável removido). |
 | 6 — Testes e revisão | `tests/unit/{support,test_config,test_prepare,test_watchdog,test_status_healthcheck,test_supervisor}.py` (75 testes, incluindo `NET_PORT`); `tests/integration/native_smoke.py` (`mp`, `zm`, `mod`, `crash`); revisão de segurança/credenciais, organização, documentação e critérios. | Unitários 75 OK; nativo run8/run9 OK; plugin nativo run12 OK; smoke Docker B1 final (smoke7) OK, incluindo plugin em MP/ZM; `NET_PORT` validado em unitários e smoke Docker real com porta 4980; itens online/admin registrados. |
 
 ### 19.8 Testes e evidências
@@ -1507,16 +1537,19 @@ t6-native-run8`): `EXIT=0`, "TODOS OS CENÁRIOS PASSARAM".
   rebuild com `PLUTONIUM_CACHE_BUST`/rollback e benchmark formal de cache
   frio/quente (não bloqueantes); utilidades do plugin `t6-gsc-utils` além de
   `typeof`/`structSet`/`structGet`/`jsonSerialize` e flags opcionais
-  `-experimental-utils`/`-debug-utils`. Hosts Windows/WSL2/Docker Desktop estão
-  fora do escopo.
+  `-experimental-utils`/`-debug-utils`; validação prática em host Windows/WSL2
+  (Docker Desktop backend WSL 2 ou Docker Engine no WSL2) ainda não executada
+  neste ambiente.
 
 ## 20. Riscos e limitações conhecidas
 
-- **Escopo Linux-only:** suportado apenas host Linux AMD64 com filesystem Linux
-  local (ext4/xfs) para `/game`, `/data`, `/config` e `/shared`. Camadas de
-  filesystem não nativas (Windows/WSL2/Docker Desktop) causam lentidão excessiva
-  com o jogo montado de fora; a vertente para Windows Pro com containers Windows,
-  sem Wine, fica em `../windows/README.md` (a desenvolver).
+- **Hosts suportados:** host Linux AMD64 com filesystem Linux local (ext4/xfs)
+  para `/game`, `/data`, `/config` e `/shared`, e host Windows via WSL2 com
+  containers Linux e projeto/jogo/dados no ext4 do WSL2. Containers Windows,
+  imagem nativa Windows, Wine no host e bind mounts de `C:\`/`/mnt/c` para
+  `/game`/`/data` não são suportados (overhead de filesystem e semântica de
+  permissões/symlinks). A validação prática em host Windows (WSL2) ainda está
+  pendente neste ambiente; ver `docs/hosts-e-desempenho.md`.
 - WineHQ Stable `11.0.0.0~noble-1` (`wine-11.0`) foi validado na imagem Docker;
   o host de desenvolvimento usa Wine Staging 12.0-rc3 e divergências de
   comportamento entre versões podem existir.

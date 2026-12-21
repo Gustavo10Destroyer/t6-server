@@ -9,8 +9,12 @@
 #   ./instances/zm-1/config/server.cfg
 #   ./instances/zm-1/data/
 #
-# Permissões: o container roda como uid/gid 1000 (usuário t6). Em bind mounts,
-# garanta `chown -R 1000:1000 instances/*/data` (ou use named volumes).
+# Permissões: o container roda como uid/gid 1000 (usuário t6). Em bind mounts
+# no host Linux (ou no ext4 do WSL2), garanta
+# `chown -R 1000:1000 instances/*/data` (ou use named volumes). No host Windows,
+# mantenha o projeto, game/ e instances/ dentro do filesystem do WSL2
+# (ex.: ~/t6-server), não em C:\ (/mnt/c): além da lentidão, symlinks e
+# permissões podem falhar. Ver README.md e docs/hosts-e-desempenho.md.
 #
 # Rede: cada instância tem seu próprio namespace de rede. A porta do jogo/RCON
 # é definida por NET_PORT (padrão 4976) e precisa ser IGUAL dentro e fora do

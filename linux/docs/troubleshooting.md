@@ -18,6 +18,7 @@ Guia de diagnóstico por sintoma. Os logs do container (`docker compose logs
 | `test -f ...` falha no estágio `plutonium` | layout do updater mudou (arquivo esperado ausente) | Confira a saída do updater no build; revise os `test` do Dockerfile. |
 | Build antigo não traz revisão nova | cache do estágio de download | Use `--no-cache` ou `--build-arg PLUTONIUM_CACHE_BUST=$(date +%s)`. |
 | `failed to solve ...` por proxy/MTU | rede do daemon/Docker | Configure proxy no daemon e teste `docker run --rm ubuntu:24.04 curl -I https://github.com`. |
+| `tini: ... /opt/t6/entrypoint.sh: no such file or directory` ou `\r: not found` | `entrypoint.sh`/scripts com CRLF (checkout ou edição no Windows sem normalizar) | Mantenha o `.gitattributes` (LF) e renormalize (`git add --renormalize .`); se o arquivo foi editado no Windows, converta para LF (`sed -i 's/\r$//' linux/src/entrypoint.sh` no WSL). |
 
 Depois do build, confira o que ficou embutido:
 
@@ -70,8 +71,8 @@ veja `docker compose logs --tail=50 <serviço>`).
 
 ### Erros de permissão
 
-O container roda como `t6` (uid/gid `1000`). Em bind mounts, o dono no host deve
-ser `1000:1000`:
+O container roda como `t6` (uid/gid `1000`). Em bind mounts no host Linux (ou
+no ext4 do WSL2), o dono no host deve ser `1000:1000`:
 
 ```bash
 sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data
@@ -79,6 +80,11 @@ sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data
 
 Não use `chmod 777` como solução permanente. Para `/game`, `/config` e `/shared`
 basta leitura para `1000` (normalmente `0755`/`0644`).
+
+No host Windows, mantenha `instances/*/data` dentro do filesystem do WSL2
+(`~/t6-server/linux/instances/...`). Bind mounts a partir de `C:\`/`/mnt/c` não
+são suportados: além da lentidão, a criação de symlinks e as permissões podem
+se comportar de forma diferente (ver `hosts-e-desempenho.md`).
 
 Se preferir não gerenciar uid no host, use named volumes para `/data`:
 
@@ -265,12 +271,32 @@ PY
   1:1 e port forwarding da respectiva porta. O Compose de exemplo já usa esse
   padrão. As duas instâncias não podem compartilhar a mesma `NET_PORT`/porta do
   host.
-- **Hosts Windows/WSL2/Docker Desktop:** fora do escopo desta imagem
-  (Linux-only). Se você estiver em outra plataforma, o comportamento de
-  filesystem/rede não é suportado; use um host Linux nativo (ver
-  `docs/linux-only.md`). A vertente para Windows Pro, com containers Windows e
-  sem Wine, fica em
-  [`../../windows/README.md`](../../windows/README.md) (a desenvolver).
+- **Host Windows (WSL2/Docker Desktop):** o caminho suportado é WSL2 com
+  containers Linux — Docker Desktop com backend WSL 2 + WSL Integration ou
+  Docker Engine/Compose dentro do WSL2 — e projeto, jogo e dados no ext4 do
+  WSL2 (`~/t6-server`). Containers Windows, imagem nativa Windows e bind mounts
+  de `/game`/`/data` a partir de `C:\`/`/mnt/c` não são suportados; ver
+  [`hosts-e-desempenho.md`](hosts-e-desempenho.md) e o
+  [guia de início](../../README.md#começando-com-host-windows-wsl2).
+- **Host Windows: `Mount denied: ... is inside the WSL distro`:** o Docker
+  Desktop está usando o engine Docker VMM, que só permite bind mount de discos
+  do Windows. Use o backend WSL 2 (**Use WSL 2 based engine**) + WSL
+  Integration, ou instale Docker Engine + Compose dentro do WSL2.
+- **Host Windows: lentidão/timeouts ou `não foi possível criar symlink` em
+  `/data`:** o projeto, `game/` ou `instances/` estão em `/mnt/c` (filesystem
+  compartilhado 9p/virtiofs). Copie tudo para `~/t6-server` no ext4 do WSL2 e
+  rode o Compose de lá; não use bind mount de `C:\` para `/game` ou `/data`.
+- **Host Windows: ninguém conecta pela LAN/internet (UDP):** crie a regra de
+  entrada no Windows Defender Firewall para as portas UDP (`4976,4977,3074,3075`)
+  e, em modo online, faça port forwarding de `NET_PORT/udp` no roteador. Com
+  Docker Engine dentro do WSL2 (sem Docker Desktop), ative
+  `networkingMode=mirrored` no `.wslconfig` (Windows 11) ou use Docker Desktop
+  para publicar as portas no host. Evite `network_mode: host`.
+- **Host Windows: RCON pela porta publicada sem resposta:** o IP de origem visto
+  pelo container depende da rede/NAT do Docker Desktop/WSL2. Veja a linha
+  `Rcon from <IP>:` no game log e adicione esse IP com
+  `rconWhitelistAdd "<IP>"` (sem `set`) no CFG; confirme a senha RCON e o
+  mapeamento 1:1 (`NET_PORT:NET_PORT/udp`).
 
 ## 8. Logs e espaço em disco
 

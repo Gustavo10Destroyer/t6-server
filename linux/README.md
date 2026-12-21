@@ -1,6 +1,6 @@
 # t6-server (Linux) — Plutonium T6 Dedicated Server em Docker
 
-> **Vertente:** Linux AMD64 (Docker + Wine headless) · [Visão geral do repositório](../README.md) · [Windows Pro em containers (a desenvolver)](../windows/README.md)
+> **Imagem:** Linux AMD64 (Docker + Wine headless) · [Visão geral e guias de início](../README.md) · [Hosts e desempenho](docs/hosts-e-desempenho.md)
 >
 > Diretório de trabalho desta vertente: `linux/`. Os caminhos e comandos deste
 > README assumem que você está em `linux/`.
@@ -11,28 +11,22 @@ dedicados de **Call of Duty: Black Ops II (Plutonium T6)** nos modos
 modos; cada servidor roda em seu próprio container com configuração,
 credenciais, storage persistente e log exclusivos.
 
-> **Status de validação:** testes unitários (75), integração nativa com Wine e
-> arquivos reais do jogo e build/smoke Docker (MP+ZM simultâneos, binds `:ro`,
-> named volume, healthcheck, RCON/whitelist, `docker stop` gracioso, restart
-> pós-crash e plugin `t6-gsc-utils` carregado) aprovados em Linux. A listagem
-> online (B2) também foi validada com chave real: MP e ZM aparecem na lista
-> pública do Plutonium com a porta `4976` (`net_port` padrão) e mapeamento 1:1
-> (`NET_PORT:NET_PORT/udp`). A porta é configurável por `NET_PORT` (padrão
-> `4976`; exemplo com ZM em `4977`), e o Compose de exemplo usa a mesma variável
-> nos dois lados do mapeamento; um smoke Docker real com `NET_PORT=4980`
-> (publicado 1:1 como `14980:4980/udp`, RCON e parada graciosa) foi aprovado.
-> A integração com IW4M-Admin real (`2026.11.23.2`: logs via `ManualLogPath`,
-> RCON pela porta publicada, parser T6, heartbeat sem ruído, console/webfront e
-> login Owner, restart com log existente, `copytruncate` e servidores `HEALTHY`
-> com o admin parado) foi validada em ambiente descartável. Permanecem pendentes
-> a conexão de jogadores externos/RCON externo (sem IP público neste ambiente) e
-> a validação com cliente de jogo real (eventos de jogador no admin foram
-> simulados) — ver [Limitações e pendências](#limitações-e-pendências).
+> **Status de validação:** implementação concluída e validada em host Linux
+> AMD64 — 75 testes unitários, integração nativa com Wine e arquivos reais do
+> jogo, build/smoke Docker (MP+ZM simultâneos, binds `:ro`, healthcheck,
+> RCON/whitelist, `docker stop` gracioso, restart pós-crash e plugin
+> `t6-gsc-utils`), listagem online (B2) e IW4M-Admin `2026.11.23.2` real (B3).
+> Permanecem pendentes a conexão de jogadores externos/RCON externo (ambiente
+> atrás de CGNAT) e a validação com cliente de jogo real no admin — ver
+> [Limitações e pendências](#limitações-e-pendências) e
+> [PLAN.md](PLAN.md).
 >
-> **Escopo:** imagem **Linux-only** (Docker Engine em Linux nativo, filesystem
-> local). Hosts Windows/WSL2/Docker Desktop estão fora do escopo — ver
-> [docs/linux-only.md](docs/linux-only.md). A vertente para Windows Pro, com
-> containers Windows e sem Wine, fica em [../windows/](../windows/README.md).
+> **Hosts suportados:** host Linux AMD64 (Docker Engine) e host Windows via
+> WSL2 com containers Linux (Docker Desktop backend WSL 2 ou Docker Engine
+> dentro do WSL2). O passo a passo para os dois hosts está no
+> [README da raiz](../README.md); detalhes e restrições de armazenamento em
+> [docs/hosts-e-desempenho.md](docs/hosts-e-desempenho.md). Containers Windows
+> e execução nativa sem container não são suportados.
 
 ## Sumário
 
@@ -110,11 +104,13 @@ credenciais, storage persistente e log exclusivos.
 
 ## Requisitos
 
-- Host **Linux AMD64** com Docker Engine e Docker Compose v2, usando disco Linux
-  local (ext4/xfs) para `/game`, `/data`, `/config` e `/shared`. Imagem
-  **Linux-only**: Windows/WSL2/Docker Desktop estão fora do escopo pelo overhead
-  de filesystem com o jogo montado de fora — ver
-  [docs/linux-only.md](docs/linux-only.md).
+- **Host Linux AMD64** com Docker Engine e Docker Compose v2, usando disco
+  Linux local (ext4/xfs) para `/game`, `/data`, `/config` e `/shared`.
+- **Host Windows** com WSL2 (Ubuntu) e containers **Linux**: Docker Desktop com
+  backend WSL 2 + WSL Integration ou Docker Engine + Compose dentro do WSL2,
+  mantendo projeto, jogo e dados no filesystem do WSL2 (`~/t6-server`), não em
+  `C:\`/`/mnt/c` — ver [docs/hosts-e-desempenho.md](docs/hosts-e-desempenho.md)
+  e o [guia de início](../README.md#começando-com-host-windows-wsl2).
 - Arquivos originais do Call of Duty: Black Ops II (cópia de PC) disponíveis no
   host para montar em `/game:ro`: `binkw32.dll`, `localization*.txt` e as pastas
   `zone/all/*.ff` e `zone/english/*.ff`. **Esses arquivos não fazem parte da
@@ -131,7 +127,10 @@ credenciais, storage persistente e log exclusivos.
 ## Início rápido (LAN)
 
 O exemplo abaixo sobe duas instâncias em modo LAN (`-lan`, sem anúncio no master
-server), usando a mesma imagem e volumes independentes.
+server), usando a mesma imagem e volumes independentes. Vale para host Linux e,
+com o projeto em `~/t6-server` no filesystem do WSL2, para host Windows — a
+preparação do WSL2/Docker e o firewall do Windows estão no
+[guia de início](../README.md#começando-com-host-windows-wsl2).
 
 ```bash
 # 1. A partir do diretório linux/ (raiz desta vertente), crie o layout de host.
@@ -284,9 +283,12 @@ ainda aguarda o Wine encerrar após o período de graça.
 | `/opt/plutonium` | imagem, sem escrita para `t6` | Binários do Plutonium (sem launcher/VibeCheck), `REVISION`, `WINE_VERSION`, `cdn_info.json`, plugin `plugins/t6-gsc-utils.dll` e baseline `storage/t6.dist` (arquivos com `a-w`). |
 | `/opt/t6` | imagem | Entrypoint, supervisor Python, `healthcheck.py` e `heartbeat.gsc`. |
 
-- **Bind mounts:** o diretório de `/data` no host precisa ser gravável pelo
-  uid/gid `1000` (`chown -R 1000:1000 instances/*/data`). `/game`, `/config` e
-  `/shared` só precisam ser legíveis por `t6` (normalmente `0755`/`0644`).
+- **Bind mounts:** em host Linux (ou no ext4 do WSL2), o diretório de `/data`
+  no host precisa ser gravável pelo uid/gid `1000`
+  (`sudo chown -R 1000:1000 instances/*/data`). `/game`, `/config` e `/shared`
+  só precisam ser legíveis por `t6` (normalmente `0755`/`0644`). No host
+  Windows, mantenha os binds dentro do filesystem do WSL2; não use `/mnt/c`
+  (ver [docs/hosts-e-desempenho.md](docs/hosts-e-desempenho.md)).
 - **Named volumes:** funcionam do mesmo modo para `/data`; o Docker inicializa o
   volume com a posse `t6:t6` do diretório da imagem. Para `/game`, `/config` e
   `/shared`, prefira bind `:ro` para facilitar o gerenciamento pelo host.
@@ -675,9 +677,15 @@ WineHQ Stable 11.0.0.0~noble-1 / `wine-11.0`, plugin `t6-gsc-utils` v3.1.1):
   webfront escuta em todas as interfaces (restrinja por firewall/VPN); instalação
   limpa pode exigir o contorno do bug de SQLite (issue #421). Ver
   [docs/iw4madmin.md](docs/iw4madmin.md).
-- **Hosts Windows/WSL2/Docker Desktop:** fora do escopo desta imagem
-  (Linux-only); a vertente para Windows Pro, com containers Windows e sem
-  Wine, fica em [../windows/](../windows/README.md).
+- **Hosts e armazenamento:** a imagem é um container Linux AMD64 e roda em host
+  Linux nativo (Docker Engine sobre ext4/xfs) e em host Windows via WSL2 com
+  containers Linux (Docker Desktop backend WSL 2 ou Docker Engine dentro do
+  WSL2), mantendo projeto, jogo e dados no ext4 do WSL2. Bind mounts diretos de
+  `C:\`/`/mnt/c` para `/game` ou `/data`, containers Windows, imagem nativa
+  Windows e Wine no host não são suportados (desempenho e semântica de
+  permissões/symlinks). Ver
+  [docs/hosts-e-desempenho.md](docs/hosts-e-desempenho.md) e o
+  [guia de início](../README.md#começando-com-host-windows-wsl2).
 - O jogo também abre `3074/udp` internamente; o Compose publica essa porta em
   portas distintas por instância (`3074`, `3075`). Na API do master só é
   anunciada a porta do jogo (`NET_PORT`); o uso externo de `3074/udp` não foi
@@ -704,8 +712,9 @@ WineHQ Stable 11.0.0.0~noble-1 / `wine-11.0`, plugin `t6-gsc-utils` v3.1.1):
 
 - [docs/iw4madmin.md](docs/iw4madmin.md) — IW4M-Admin externo, `ManualLogPath`,
   RCON, whitelist e topologias Docker.
-- [docs/linux-only.md](docs/linux-only.md) — escopo Linux-only, por que evitar
-  camadas de filesystem não nativas, layout, rede e desempenho.
+- [docs/hosts-e-desempenho.md](docs/hosts-e-desempenho.md) — hosts suportados
+  (Linux e Windows/WSL2), por que usar armazenamento local, layout, rede e
+  desempenho.
 - [docs/troubleshooting.md](docs/troubleshooting.md) — diagnóstico de build,
   preflight, permissões, watchdog, RCON, portas, logs e limpeza.
 - [PLAN.md](PLAN.md) — decisões, resultados experimentais e registro de

@@ -16,7 +16,7 @@ htmlcov/
 *.key
 secrets/
 
-# Runtime das instâncias (Linux e Windows)
+# Runtime das instâncias
 instances/
 game/
 shared/

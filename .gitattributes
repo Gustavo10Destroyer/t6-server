@@ -1,0 +1,3 @@
+# Normaliza finais de linha para LF em qualquer host (inclui checkouts no Windows).
+# O entrypoint e os scripts rodam dentro do container Linux e não podem ter CRLF.
+* text=auto eol=lf
