@@ -295,6 +295,8 @@ class Supervisor:
                     cwd=paths.plutonium_dir,
                     env=child_env,
                     stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
                     start_new_session=True,
                 )
             except OSError as exc:

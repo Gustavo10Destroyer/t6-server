@@ -185,15 +185,18 @@ set sv_iw4madmin_integration_enabled 1
   comandos RCON por IP. O supervisor reenvia `quit` a cada 0,5 s, então não é
   necessário desativar o limite; para o Game Interface do IW4M-Admin, o próprio
   T6ServerConfigs sugere reduzir o valor se houver timeouts.
-- Para descobrir o IP de origem real do admin, observe a linha
-  `Rcon from <ip>:<porta>:` nos logs do container:
+- Para descobrir o IP de origem real do admin, use o IP fixo do container ou o
+  gateway da rede publicada:
 
   ```bash
-  docker compose logs t6mp | grep -a "Rcon from"
+  docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' iw4madmin
+  docker network inspect t6net --format '{{(index .IPAM.Config 0).Gateway}}'
   ```
 
-  Se a conexão não estiver na whitelist, o jogo não responde (o cliente RCON do
-  admin fica em timeout).
+  Se o admin vier do host/fora da rede, a origem é o gateway. O console do
+  Plutonium é descartado pelo supervisor, então `Rcon from` não aparece no
+  `docker logs`. Se a conexão não estiver na whitelist, o jogo não responde (o
+  cliente RCON do admin fica em timeout).
 
 ## GameInterface no baseline
 
@@ -399,8 +402,8 @@ O admin conecta em `<IP_DO_HOST>:4976` (MP) ou `<IP_DO_HOST>:4977` (ZM no
 exemplo; use o `NET_PORT` publicado de cada instância). Nesse
 caso, a origem vista dentro do container não é `127.0.0.1`: é o endereço do
 gateway/NAT do Docker (no Compose de exemplo, `172.28.0.1`, já incluído nos CFGs
-de exemplo; em outras redes, descubra o IP exato com
-`docker compose logs t6mp | grep -a "Rcon from"` e adicione-o com
+de exemplo; em outras redes, descubra o gateway com `docker network inspect
+<nome-da-rede> --format '{{(index .IPAM.Config 0).Gateway}}'` e adicione-o com
 `rconWhitelistAdd`). Esse IP pode mudar se você recriar redes Docker sem gateway
 fixo; para produção, prefira o arranjo A com IPs fixos ou uma rede dedicada.
 
@@ -455,9 +458,10 @@ Exemplo de `logrotate` (no host):
 Com `FS_GAME`, ajuste o padrão para
 `instances/*/data/mods/*/logs/*.log`.
 
-Os logs do Docker (stdout/stderr do Wine/supervisor, vistos em
-`docker compose logs`) não são o `g_log` e devem ter limite próprio (`logging:
-driver: json-file` com `max-size`/`max-file` ou configuração do daemon).
+Os logs do Docker (stdout/stderr do supervisor, vistos em `docker compose logs`;
+o console do Wine/Plutonium é descartado) não são o `g_log` e devem ter limite
+próprio (`logging: driver: json-file` com `max-size`/`max-file` ou configuração
+do daemon).
 
 ## Checklist de validação (executado em 2026-12-20)
 
@@ -492,7 +496,7 @@ Executado com o IW4M-Admin `2026.11.23.2` real e containers T6 descartáveis
 
 | Sintoma | Causa provável | Ação |
 |---|---|---|
-| `Could not communicate with ...` / timeout RCON | IP de origem fora da whitelist, porta errada, senha diferente ou mapa ainda não carregado | Ver `Rcon from <ip>` nos logs; conferir `rconWhitelistAdd`, porta publicada vs interna, `rcon_password` idêntico e estado `HEALTHY`. |
+| `Could not communicate with ...` / timeout RCON | IP de origem fora da whitelist, porta errada, senha diferente ou mapa ainda não carregado | Ver `Rcon from <ip>` no console do jogo (`/data/main/console_mp.log` ou `console_zm.log`); conferir `rconWhitelistAdd`, porta publicada vs interna, `rcon_password` idêntico e estado `HEALTHY`. |
 | `Game log path does not exist` | `ManualLogPath` incorreto no filesystem do admin, volume não montado, log ainda não criado ou `FS_GAME` mudou o caminho | Conferir bind mount, sensibilidade a maiúsculas, existência do arquivo após o primeiro heartbeat e `g_log` do CFG. |
 | Comandos sem resposta, mas log existe | `g_logSync` diferente de `2` ou log de outra instância | Garantir `g_logSync 2` e `g_log` exclusivo por servidor. |
 | Jogadores com `NetworkId=--` / eventos trocados | Dois servidores gravando no mesmo arquivo | Usar `g_log` único por instância. |

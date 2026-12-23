@@ -78,10 +78,10 @@ credenciais, storage persistente e log exclusivos.
   uma segunda camada de ~70 MB no runtime.
 - O plugin `t6-gsc-utils` v3.1.1 (SHA256 fixado no `Dockerfile`) é baixado no
   build para `/opt/plutonium/plugins/t6-gsc-utils.dll`, somente leitura, e
-  carregado automaticamente pelo Plutonium a partir de `plugins/` — o log do
-  container mostra `loaded plugin "t6-gsc-utils" (t6-gsc-utils.dll)!` já no
-  início do boot. Detalhes em
-  [Plugin t6-gsc-utils](#plugin-t6-gsc-utils).
+  carregado automaticamente pelo Plutonium a partir de `plugins/`. O supervisor
+  descarta o stdout/stderr do Wine/Plutonium para não inundar os logs do Docker;
+  confirme o plugin pelo hash na imagem ou por um script GSC de probe. Detalhes
+  em [Plugin t6-gsc-utils](#plugin-t6-gsc-utils).
 - O baseline do storage (`/opt/plutonium/storage/t6.dist`, somente leitura)
   contém os arquivos do Plutonium T6, os arquivos extraídos do
   `T6ServerConfigs` (30 `gamesettings/*.cfg` + 14 `recipes/mp/*.dsr`) e os GSC
@@ -436,16 +436,24 @@ instalado em `/opt/plutonium/plugins/t6-gsc-utils.dll` (`0444`, diretório
 `0555`, `root:root`). O bootstrapper roda com CWD `/opt/plutonium` e carrega
 automaticamente `plugins/*.dll`; não é preciso copiar nada para `/data`.
 
-- **Confirmação no log:** `docker compose logs t6mp` (ou `t6zm`) mostra
-  `loaded plugin "t6-gsc-utils" (t6-gsc-utils.dll)!` já nas primeiras linhas,
-  antes da primeira linha `Plutonium r5369 >`. Se a mensagem não aparecer (ou
-  aparecer `failed to load plugin`), a imagem está incorreta — refaça o build.
+- **Confirmação:** o console do Plutonium é descartado pelo supervisor, então
+  `loaded plugin` não aparece no `docker logs`. Confira a DLL na imagem:
+
+  ```bash
+  docker run --rm --entrypoint sha256sum t6-server:latest \
+    /opt/plutonium/plugins/t6-gsc-utils.dll
+  ```
+
+  O SHA256 deve ser
+  `3b1447de429e36f0d3acb289d3c85223a5851a84828daf6cdaf980d11c43f432`.
+  Se divergir ou o arquivo faltar, refaça o build.
 - **Uso:** scripts GSC em `/data/scripts`, `/shared/scripts` ou
   `/shared/mods/<nome>/scripts` podem chamar as funções fornecidas pelo plugin.
   A release adiciona utilidades como `typeof`, `jsonSerialize`, `io::*`,
-  `mysql::*`, `chat::*`, `int64::*` e `httpGet`; o smoke test chama
-  `typeof(1)`, `structSet`/`structGet` e `jsonSerialize` em MP e ZM e confirma
-  o marcador `T6_GSC_UTILS_OK` no game log.
+  `mysql::*`, `chat::*`, `int64::*` e `httpGet`; para confirmar a carga em
+  runtime, um script GSC de probe deve chamar funções do plugin e gravar um
+  marcador no game log. O smoke test chama `typeof(1)`, `structSet`/`structGet`
+  e `jsonSerialize` em MP e ZM e confirma `T6_GSC_UTILS_OK` no game log.
 - **Flags opcionais:** `-experimental-utils` e `-debug-utils` do plugin não são
   habilitadas por esta imagem (comportamento padrão).
 - **Atualização:** versão e SHA256 ficam fixados no `Dockerfile`
@@ -528,10 +536,12 @@ restart.
   `g_log` do CFG. Exemplos no host:
   `instances/mp-1/data/main/logs/t6mp.log` e
   `instances/zm-1/data/main/logs/t6zm.log`.
-- Os logs do jogo são distintos dos logs do Docker (`docker compose logs`), que
-  mostram o stdout/stderr do Wine/supervisor. O `docker-compose.example.yml` já
-  limita esses logs com `logging` (`json-file`, `max-size: 10m`, `max-file: 3`);
-  alternativamente configure no daemon ou por serviço:
+- Os logs do jogo são distintos dos logs do Docker (`docker compose logs`). O
+  supervisor descarta o stdout/stderr do Wine/Plutonium e mantém no Docker
+  apenas suas próprias linhas `[t6-prepare]`/`[t6-supervisor]`. O
+  `docker-compose.example.yml` já limita esses logs com `logging` (`json-file`,
+  `max-size: 10m`, `max-file: 3`); alternativamente configure no daemon ou por
+  serviço:
 
   ```yaml
   logging:
@@ -713,9 +723,10 @@ WineHQ Stable 11.0.0.0~noble-1 / `wine-11.0`, plugin `t6-gsc-utils` v3.1.1):
 - `/game`, `/config` e `/shared` montados `:ro` reais (escrita recusada) e
   `/data` gravável; `check_image` sem updater nem arquivos originais do BO2;
 - `plugins/t6-gsc-utils.dll` presente com o SHA256 esperado e somente leitura;
-  `loaded plugin "t6-gsc-utils" (t6-gsc-utils.dll)!` no início do log de MP e
-  ZM; script compartilhado chamando funções do plugin grava `T6_GSC_UTILS_OK`
-  nos dois game logs;
+  `loaded plugin "t6-gsc-utils" (t6-gsc-utils.dll)!` no console de MP e ZM
+  (visível nos logs Docker à época; hoje o console é descartado); script
+  compartilhado chamando funções do plugin grava `T6_GSC_UTILS_OK` nos dois game
+  logs;
 - `gamesettings`/recipes do baseline aplicados, scripts compartilhados e
   heartbeat GSC em execução;
 - RCON por loopback e pela porta publicada (origem gateway aceita após

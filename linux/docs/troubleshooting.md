@@ -133,13 +133,13 @@ Campos relevantes: `state`, `reason`, `updated_at`, `last_heartbeat`
 
 | Estado / `reason` | O que significa | Diagnóstico / ação |
 |---|---|---|
-| `STARTING` (`starting`) | Aguardando o primeiro heartbeat (limite `STARTUP_TIMEOUT`, padrão 120 s). | Normal nos primeiros segundos. Se persistir, veja se o `g_log` está sendo criado (`log_path` no status) e se há erro no stdout do Wine (`docker compose logs`). `wineboot -i` inicial pode levar ~6 s adicionais. |
+| `STARTING` (`starting`) | Aguardando o primeiro heartbeat (limite `STARTUP_TIMEOUT`, padrão 120 s). | Normal nos primeiros segundos. Se persistir, veja se o `g_log` está sendo criado (`log_path` no status) e as mensagens do supervisor (`docker compose logs`); o console do Wine/Plutonium é descartado. `wineboot -i` inicial pode levar ~6 s adicionais. |
 | `HEALTHY` (`heartbeat`) | Heartbeat GSC recebido dentro de `HEARTBEAT_TIMEOUT`. | Normal. `last_heartbeat.sequence` reinicia em 1 a cada mapa e avança a cada ~2 s. |
 | `LOADING_MAP` (`map_change`) | `ShutdownGame:`/`InitGame:` detectado; aguardando o próximo heartbeat (limite `MAP_LOAD_TIMEOUT`, padrão 60 s). | Normal durante troca de mapa. Persistir além do limite gera `map_load_timeout`. |
-| `UNHEALTHY` / `startup_timeout` | Nenhum heartbeat dentro de `STARTUP_TIMEOUT`. | Verifique se o jogo realmente iniciou: `docker compose logs t6mp`, existência e crescimento de `log_path`, erros do bootstrapper/Wine (ex.: arquivo do jogo ausente, `fs_game` inválido). Aumente `STARTUP_TIMEOUT` só se o armazenamento for comprovadamente lento. |
+| `UNHEALTHY` / `startup_timeout` | Nenhum heartbeat dentro de `STARTUP_TIMEOUT`. | Verifique se o jogo realmente iniciou: mensagens do supervisor em `docker compose logs t6mp`, existência e crescimento de `log_path`, arquivos/CFG inválidos (ex.: arquivo do jogo ausente, `fs_game` inválido). Aumente `STARTUP_TIMEOUT` só se o armazenamento for comprovadamente lento. |
 | `UNHEALTHY` / `heartbeat_timeout` | Heartbeat parou por mais de `HEARTBEAT_TIMEOUT` (processo vivo, mas GSC/log parado). | Veja as últimas linhas do game log no host: se parou de crescer, o jogo travou (ou o log foi truncado/rotacionado de forma não suportada). Verifique rotação (`copytruncate`), espaço em disco e CPU. |
 | `UNHEALTHY` / `map_load_timeout` | O mapa não terminou de carregar em `MAP_LOAD_TIMEOUT`. | Verifique `.ff` do mapa em `/game`, desempenho do disco (use disco Linux local, ext4/xfs; evite NFS/SMB) e erros no game log. Aumente `MAP_LOAD_TIMEOUT` se necessário. |
-| `UNHEALTHY` / `process_exit` | O processo Wine/Plutonium terminou sozinho (`exit_code` no status; ex.: `-9` para SIGKILL, `139` para segfault). | Crash do jogo ou `SIGKILL` externo/OOM. Verifique `docker inspect` (`OOMKilled`), memória do host/VM e logs do Wine. |
+| `UNHEALTHY` / `process_exit` | O processo Wine/Plutonium terminou sozinho (`exit_code` no status; ex.: `-9` para SIGKILL, `139` para segfault). | Crash do jogo ou `SIGKILL` externo/OOM. Verifique `docker inspect` (`OOMKilled`), memória do host/VM e o game log; o console do Wine/Plutonium é descartado. |
 | `UNHEALTHY` / `spawn_error` (`exit_code=127`) | Falha ao executar `wine`/bootstrapper. | Wine ausente/corrompido ou prefixo com problema; recrie o container. |
 | `STOPPING` (`signal`) | `SIGTERM`/`SIGINT` recebido; encerramento gracioso em andamento. | Normal em `docker stop`/`compose down`. |
 
@@ -196,7 +196,7 @@ monitorar o healthcheck fora do Docker sem reiniciar, use orquestração externa
 |---|---|---|
 | `aviso: falha ao enviar RCON quit (UDP indisponível)` e depois `SIGTERM`/`SIGKILL` | Jogo ainda não escutava RCON, `rcon_password` divergente no `runtime.json`, whitelist bloqueando `127.0.0.1`, ou processo travado. | O fallback encerra à força; para o `quit` funcionar, mantenha `rconWhitelistAdd "127.0.0.1"` (com `rcon_localhost_bypass 0`) ou `rcon_localhost_bypass 1`, e a senha correta no CFG. |
 | `docker stop` cai em `forçado` mesmo com o jogo saudável | RCON de `127.0.0.1` enviado havia menos que `rcon_rate_limit` (padrão 500 ms, por IP, inclusive no loopback com `rcon_localhost_bypass 0`) ou perda de UDP; o supervisor reenvia `quit` a cada 0,5 s até `STOP_GRACE_PERIOD`, então o caso normal encerra em ~1 s. | Se persistir até o fim do período de graça, o jogo não está processando RCON (travado, ainda carregando ou `rcon_rate_limit` maior que o período de graça). Verifique os logs e o `status.json`; não é necessário desativar o rate-limit no CFG. |
-| Cliente RCON externo em timeout | IP de origem fora da whitelist, porta errada, senha diferente ou dois comandos do mesmo IP dentro de `rcon_rate_limit` (padrão 500 ms). | Veja `Rcon from <ip>:` nos logs; adicione o IP em `rconWhitelistAdd`; use a porta publicada correta; confira `rcon_password` e espaie comandos do mesmo cliente. `rcon_rate_limit` aceita 0–10000 ms (`0` desativa; não recomendado). |
+| Cliente RCON externo em timeout | IP de origem fora da whitelist, porta errada, senha diferente ou dois comandos do mesmo IP dentro de `rcon_rate_limit` (padrão 500 ms). | Veja `Rcon from <ip>:` no console do jogo (`/data/main/console_mp.log` ou `console_zm.log`; com `FS_GAME`, `/data/mods/<nome>/`); adicione o IP em `rconWhitelistAdd`; use a porta publicada correta; confira `rcon_password` e espaie comandos do mesmo cliente. `rcon_rate_limit` aceita 0–10000 ms (`0` desativa; não recomendado). |
 | `docker stop` demora e depois mata | `stop_grace_period` menor que o tempo de encerramento, ou RCON sem resposta e fallback em andamento. | Use `stop_grace_period: 30s` com `STOP_GRACE_PERIOD=15` (padrão). |
 | Processos Wine remanescentes após parar | Supervisor foi morto com `SIGKILL` externo antes de limpar. | O `wineserver -k` do fallback limpa no fluxo normal; se o container foi `kill -9`, processos do container morrem com ele (namespace de PID), mas rode `docker top <container>`/`ps` para conferir. |
 
@@ -294,9 +294,9 @@ PY
   para publicar as portas no host. Evite `network_mode: host`.
 - **Host Windows: RCON pela porta publicada sem resposta:** o IP de origem visto
   pelo container depende da rede/NAT do Docker Desktop/WSL2. Veja a linha
-  `Rcon from <IP>:` no game log e adicione esse IP com
-  `rconWhitelistAdd "<IP>"` (sem `set`) no CFG; confirme a senha RCON e o
-  mapeamento 1:1 (`NET_PORT:NET_PORT/udp`).
+  `Rcon from <IP>:` no console do jogo (`/data/main/console_mp.log` ou
+  `console_zm.log`) e adicione esse IP com `rconWhitelistAdd "<IP>"` (sem `set`)
+  no CFG; confirme a senha RCON e o mapeamento 1:1 (`NET_PORT:NET_PORT/udp`).
 
 ## 8. Logs e espaço em disco
 
@@ -304,9 +304,10 @@ PY
   `/data/mods/<nome>/logs/<arquivo>.log`. O caminho exato aparece em
   `log_path` no `status.json` e nas linhas `[t6-prepare] pronto:`/`[t6-supervisor]
   servidor iniciado` do log do container.
-- **Logs do Docker:** stdout/stderr do entrypoint, prepare, supervisor e Wine.
-  Crescem com o tempo; limite no daemon ou no serviço (`logging.options.max-size`
-  e `max-file`). Não confunda com o game log.
+- **Logs do Docker:** stdout/stderr do entrypoint, prepare e supervisor. O
+  stdout/stderr do Wine/Plutonium é descartado pelo supervisor para não
+  inundar os logs do Docker. Ainda assim, limite no daemon ou no serviço
+  (`logging.options.max-size` e `max-file`). Não confunda com o game log.
 - **Disco:** cada container usa ~1,7 GB em `/run/t6` (prefixo Wine efêmero) mais
   o tamanho da imagem; `/data` guarda logs, demos, `players/`, mods etc. Verifique
   com `docker system df` e `du -sh instances/*/data`. Se `/data` encher, o jogo
@@ -318,8 +319,9 @@ Para inspecionar o game log com códigos ANSI, remova-os antes de comparar:
 
 ```bash
 sed -r 's/\x1b\[[0-9;]*[A-Za-z]//g' instances/mp-1/data/main/logs/t6mp.log | tail -50
-grep -a -E 'T6_WATCHDOG_HEARTBEAT|ShutdownGame:|InitGame:|Rcon from' \
+grep -a -E 'T6_WATCHDOG_HEARTBEAT|ShutdownGame:|InitGame:' \
   instances/mp-1/data/main/logs/t6mp.log | tail -20
+grep -a 'Rcon from' instances/mp-1/data/main/console_mp.log | tail -10
 ```
 
 ## 9. Loop de reinício
@@ -351,16 +353,8 @@ timeout por armazenamento lento, `g_log` rotacionado por rename, chave inválida
 
 ## 11. Plugin t6-gsc-utils
 
-- **Confirmação de carga:** o log do container deve mostrar
-  `loaded plugin "t6-gsc-utils" (t6-gsc-utils.dll)!` no início do boot, antes
-  da primeira linha `Plutonium r5369 >`. Exemplo:
-
-  ```bash
-  docker logs t6mp 2>&1 | sed -r 's/\x1b\[[0-9;]*[A-Za-z]//g' | head -25
-  ```
-
-- **Plugin ausente ou não carregado:** se a linha não aparecer, ou aparecer
-  `loading plugin`/`failed to load plugin`, verifique dentro da imagem:
+- **Confirmação:** o supervisor descarta o console do Plutonium, então
+  `loaded plugin` não aparece no `docker logs`. Verifique a DLL na imagem:
 
   ```bash
   docker run --rm --entrypoint sh t6-server:latest -c \

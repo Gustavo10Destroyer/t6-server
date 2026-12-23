@@ -593,8 +593,9 @@ New-NetFirewallRule -DisplayName "t6-server UDP" -Direction Inbound -Action Allo
   (`4976` para MP, `4977` para ZM no exemplo) para o IP do Windows. O host
   precisa de IP público (não funciona atrás de CGNAT).
 - Se o RCON pela porta publicada não responder, veja o IP de origem registrado
-  no game log (`Rcon from <IP>`) e adicione-o com `rconWhitelistAdd "<IP>"` no
-  CFG.
+  no console do jogo (`Rcon from <IP>` em `instances/<id>/data/main/console_mp.log`
+  ou `console_zm.log`; com `FS_GAME`, sob `data/mods/<nome>/`) e adicione-o com
+  `rconWhitelistAdd "<IP>"` no CFG.
 
 ## Modo online (resumo)
 

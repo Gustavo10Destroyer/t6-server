@@ -444,6 +444,8 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(captured["kwargs"]["cwd"], self.paths.plutonium_dir)
         self.assertTrue(captured["kwargs"]["start_new_session"])
         self.assertIs(captured["kwargs"]["stdin"], subprocess.DEVNULL)
+        self.assertIs(captured["kwargs"]["stdout"], subprocess.DEVNULL)
+        self.assertIs(captured["kwargs"]["stderr"], subprocess.DEVNULL)
         child_env = captured["kwargs"]["env"]
         self.assertNotIn("SERVER_KEY", child_env)
         self.assertNotIn("DISPLAY", child_env)

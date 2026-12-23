@@ -370,7 +370,9 @@ Critérios de sucesso:
   `instances/<id>/data/main/logs/<arquivo>.log` (ou
   `.../data/mods/<nome>/logs/<arquivo>.log` com `FS_GAME`) e contém linhas
   `T6_WATCHDOG_HEARTBEAT`;
-- `docker logs` mostra o plugin `t6-gsc-utils` carregado;
+- `docker logs` mostra apenas linhas do supervisor (`[t6-prepare]`/`[t6-supervisor]`),
+  sem o console do Wine/Plutonium; o plugin `t6-gsc-utils` está presente na
+  imagem com o SHA256 fixado;
 - cada instância tem `NET_PORT` e porta host de `3074/udp` únicas;
 - mounts `game/config/shared` estão `:ro` e `/data` é gravável pelo uid 1000;
 - se o admin foi solicitado: `iw4madmin-db-init` termina com `0`,
@@ -506,8 +508,9 @@ Uma configuração automatizada está concluída quando:
 1. a imagem `t6-server:latest` foi construída e verificada (arch/REVISION/Wine);
 2. cada instância solicitada tem CFG válido, `data/` próprio e permissões
    corretas, com log único;
-3. os containers estão rodando e `healthy`, com heartbeat no game log e plugin
-   carregado;
+3. os containers estão rodando e `healthy`, com heartbeat no game log, console
+   do Wine/Plutonium fora do `docker logs` e plugin `t6-gsc-utils` presente na
+   imagem;
 4. as portas estão publicadas sem conflito e, em online, 1:1;
 5. o usuário recebeu um resumo sem segredos, com caminhos, status e comandos
    de operação; se houver admin, init/healthcheck/webfront e monitoramento

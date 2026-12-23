@@ -57,8 +57,9 @@ x-t6-common: &t6-common
     context: .
   restart: unless-stopped
   stop_grace_period: 30s
-  # Limita os logs do Docker (stdout/stderr do Wine/supervisor); o game log
-  # em /data é gerenciado à parte (ver README, rotação copytruncate).
+  # Limita os logs do Docker (stdout/stderr do supervisor; o console do
+  # Wine/Plutonium é descartado); o game log em /data é gerenciado à parte
+  # (ver README, rotação copytruncate).
   logging:
     driver: json-file
     options:
