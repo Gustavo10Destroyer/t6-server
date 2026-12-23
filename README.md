@@ -26,7 +26,8 @@ Windows nativa nem Wine instalado no host.
 - **Volumes externos**: arquivos originais do BO2 (`/game`), CFGs (`/config`) e
   recursos compartilhados (`/shared`) somente leitura; `/data` persistente e
   independente por instância.
-- **Integração opcional com IW4M-Admin** via `ManualLogPath` e RCON.
+- **Integração opcional com IW4M-Admin** via perfil `admin` do Compose, com
+  geração automática de `ManualLogPath`, RCON e parser Plutonium T6.
 
 Arquivos originais do jogo, chaves e senhas **não** são versionados nem
 incluídos na imagem.
@@ -60,6 +61,7 @@ t6-server/
     ├── docker-compose.example.yml
     ├── config-examples/
     ├── src/
+    ├── scripts/       # init do SQLite do IW4M-Admin
     ├── docs/
     ├── tests/
     ├── README.md      # referência detalhada
@@ -100,11 +102,15 @@ t6-server/
         │   │   └── server.cfg          # vira /config/server.cfg (:ro)
         │   └── data/                   # vira /data (:rw)
         │       └── main/logs/t6mp.log  # criado no boot do jogo
-        └── zm-1/
-            ├── config/
-            │   └── server.cfg
-            └── data/
-                └── main/logs/t6zm.log  # criado no boot do jogo
+        ├── zm-1/
+        │   ├── config/
+        │   │   └── server.cfg
+        │   └── data/
+        │       └── main/logs/t6zm.log  # criado no boot do jogo
+        # Opcional, criado ao usar o perfil admin:
+        └── iw4madmin/
+            ├── Configuration/IW4MAdminSettings.json  # gerado (0600)
+            └── Database/                             # SQLite persistente
 ```
 
 Você só precisa criar `instances/<id>/config/` e `instances/<id>/data/`; o
@@ -582,6 +588,25 @@ master). Para produção online:
 Nunca versione chaves ou senhas reais. Detalhes, regras de preflight e
 limitações em [linux/README.md](linux/README.md#modo-online-master-server).
 
+## IW4M-Admin opcional
+
+O `docker-compose.example.yml` traz o perfil `admin`, que sobe um IW4M-Admin
+compartilhado para todas as instâncias T6:
+
+```bash
+# CFGs com rconWhitelistAdd "127.0.0.1" e "172.28.0.20"
+python3 src/iw4madmin_config.py
+docker compose --profile admin up -d
+curl -fsS http://127.0.0.1:1624/api/information/stats >/dev/null && echo WEBFRONT_OK
+```
+
+O script gera `instances/iw4madmin/Configuration/IW4MAdminSettings.json` (0600)
+preservando ajustes existentes e mantendo `Servers` sincronizado com o Compose.
+O serviço `iw4madmin-db-init` inicializa o SQLite com a imagem `2026.2.4.1`
+antes do admin `2026.11.23.2`, contornando o bug `_ServerId` de banco novo. Para
+parar apenas o admin: `docker compose stop iw4madmin`. Detalhes em
+[linux/docs/iw4madmin.md](linux/docs/iw4madmin.md).
+
 ## Documentação
 
 - [linux/README.md](linux/README.md) — referência completa: arquitetura,
@@ -591,7 +616,8 @@ limitações em [linux/README.md](linux/README.md#modo-online-master-server).
   suportados (Linux e Windows/WSL2), layout de armazenamento, rede e
   desempenho.
 - [linux/docs/iw4madmin.md](linux/docs/iw4madmin.md) — integração com
-  IW4M-Admin externo (`ManualLogPath`, RCON, whitelist e topologias Docker).
+  IW4M-Admin, incluindo o perfil `admin` automatizado (`ManualLogPath`, RCON,
+  whitelist, init do SQLite e topologias Docker).
 - [linux/docs/troubleshooting.md](linux/docs/troubleshooting.md) — diagnóstico
   de build, preflight, permissões, watchdog, RCON, portas, logs e limpeza.
 - [linux/docs/validacao-windows.md](linux/docs/validacao-windows.md) — roteiro
@@ -619,5 +645,8 @@ docker build -t t6-server:latest .
   gravada em logs, `status.json` ou `runtime.json`.
 - O `runtime.json` em `/run/t6` contém a senha RCON (modo `0600`) e é efêmero;
   não monte `/run/t6` em volume compartilhado.
+- O `instances/iw4madmin/Configuration/IW4MAdminSettings.json` também contém a
+  senha RCON (modo `0600`, ignorado pelo Git); não o versione nem imprima seu
+  conteúdo.
 - Restrinja o acesso ao webfront do IW4M-Admin por firewall/VPN (a versão
   validada ignora o host do `BindUrl` e escuta em todas as interfaces).

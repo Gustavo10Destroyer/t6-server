@@ -30,6 +30,98 @@ apenas consome o log do jogo e envia comandos RCON.
 > `Unobserved task exception ... IServiceProvider` do webfront/Blazor, ruído do
 > próprio admin sem relação com o T6 ou com o heartbeat.
 
+> **Fluxo automatizado (2026-12-23):** o `docker-compose.example.yml` também
+> traz os serviços opcionais `iw4madmin-db-init` e `iw4madmin` no perfil
+> `admin`, com imagens pinadas por digest, geração automática de
+> `IW4MAdminSettings.json` e inicialização do SQLite pela imagem antiga. O fluxo
+> completo (init, admin `healthy`, webfront HTTP 200 em `/api/information/stats`
+> e monitoramento dos dois servidores T6) foi validado em ambiente temporário no
+> WSL2; os CFGs e dados locais das instâncias foram preservados. Detalhes
+> abaixo.
+
+## Integração automatizada com a stack (perfil `admin`)
+
+O `docker-compose.example.yml` inclui dois serviços opcionais no perfil
+`admin`:
+
+- **`iw4madmin-db-init`** — usa
+  `ghcr.io/raidmax/iw4madmin:2026.2.4.1` (pinada por digest) apenas para
+  criar o schema SQLite em `instances/iw4madmin/Database` na primeira subida.
+  O script `scripts/iw4madmin-db-init.sh` usa
+  `config-examples/iw4madmin-bootstrap.json`; se `Database.db` já existir e
+  não estiver vazio, o serviço sai com código `0` sem alterar nada.
+- **`iw4madmin`** — usa `ghcr.io/raidmax/iw4madmin:2026.11.23.2` (pinada por
+  digest), entra na rede `t6net` com IP fixo `172.28.0.20`, monta
+  `./instances/iw4madmin/{Configuration,Database,Log,Plugins,Localization}` e
+  `./instances:/t6instances:ro`, e publica o webfront em
+  `127.0.0.1:${IW4M_WEBFRONT_PORT:-1624}:1624/tcp`. Ele depende de
+  `iw4madmin-db-init` com `condition: service_completed_successfully`.
+
+Fluxo recomendado, a partir de `linux/`:
+
+```bash
+# 1. Crie/ajuste os CFGs das instâncias. Cada CFG deve conter:
+#    rconWhitelistAdd "127.0.0.1"
+#    rconWhitelistAdd "172.28.0.20"   # IP fixo do admin na t6net
+# 2. Gere/atualize a configuração do admin (senha RCON não é impressa):
+python3 src/iw4madmin_config.py
+# 3. Suba tudo, incluindo o perfil admin:
+docker compose --profile admin up -d
+# 4. Acompanhe o init e o admin:
+docker compose --profile admin ps
+docker inspect --format '{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' iw4madmin
+curl -fsS http://127.0.0.1:1624/api/information/stats >/dev/null && echo WEBFRONT_OK
+```
+
+O gerador `src/iw4madmin_config.py` lê o Compose resolvido por
+`docker compose --profile admin -f <arquivo> config --format json`, descobre
+os serviços com `T6_MODE`, valida os volumes `/data`/`/config` em
+`instances/<id>/`, lê `g_log`, `rcon_password`, `NET_PORT`, `FS_GAME` e
+`SERVER_CFG`, e grava
+`instances/iw4madmin/Configuration/IW4MAdminSettings.json` com permissão
+`0600` (o diretório `Configuration/` fica `0700`). O JSON existente é
+preservado, incluindo `Id`, webfront e ajustes de plugins; apenas a lista
+`Servers` é substituída pelos servidores encontrados no Compose. Cada entrada
+usa `IPAddress` = nome do serviço Compose, `Port` = `NET_PORT`, `Password` =
+`rcon_password` do CFG, `ManualLogPath` em `/t6instances/<id>/data/{main|mods/<nome>}/...`
+e parser `Plutonium T6 Parser (2024)` nos dois campos de parser.
+
+O gerador emite avisos (sem falhar) quando o CFG não contém o IP do admin
+(`172.28.0.20`), `127.0.0.1`, ou quando o log ainda não existe no host; também
+avisa se o serviço `iw4madmin` não tiver `ipv4_address` fixo. Ele **falha** se
+o serviço `iw4madmin` não montar `./instances` em `/t6instances`, se o admin
+não compartilhar rede com um servidor T6, ou se um CFG/serviço estiver
+inválido. Rode-o novamente sempre que adicionar, remover ou alterar uma
+instância (o script pode ser executado com o admin parado; o container relê a
+configuração ao reiniciar).
+
+Diretórios persistentes criados no host (todos ignorados pelo Git):
+
+```text
+instances/iw4madmin/
+  Configuration/IW4MAdminSettings.json   # gerado pelo script (0600)
+  Database/Database.db                   # SQLite + migrações
+  Log/                                   # logs do admin
+  Plugins/                               # plugins .cs/.dll
+  Localization/                          # traduções
+```
+
+`./instances` é montado somente leitura em `/t6instances` no admin; os logs
+dos T6 continuam gravados pelos containers T6 em seus próprios `/data`. Para
+parar apenas o admin use `docker compose stop iw4madmin`; para parar a stack
+inteira use `docker compose stop`. Não é necessário `down -v` (e ele não deve
+ser usado, pois removeria volumes nomeados de outros serviços).
+
+**Validação automatizada em 2026-12-23 (WSL2, ambiente temporário):**
+`python3 -m unittest discover -s tests/unit -v` passou com 91 testes; o Compose
+com `--profile admin` foi validado com `docker compose config --quiet`; o
+`iw4madmin-db-init` criou o SQLite e saiu com `0` (e na segunda execução
+ignorou o banco existente); `iw4madmin` e dois T6 temporários ficaram
+`healthy`; o webfront respondeu HTTP `200` em
+`/api/information/stats`; o log do admin mostrou `Migrations are complete!` e
+`Now monitoring` para MP e ZM. O teste usou `./instances` temporário e não
+alterou os CFGs/dados do deployment local.
+
 ## Como o admin enxerga cada servidor
 
 O IW4M-Admin precisa de dois canais independentes por servidor:
@@ -130,17 +222,26 @@ pelo admin e devem ser preservados):
 
 A versão `2026.11.23.2` pode falhar ao iniciar com um banco SQLite novo:
 `SQLite Error 1: 'no such column: "_ServerId"'` (issue #421 do projeto). O
-contorno validado em 2026-12-20:
+contorno validado em 2026-12-20 e usado na integração automatizada:
 
-1. Inicialize uma instalação com o release `2026.2.4.1-prerelease` (asset
-   `IW4MAdmin-2026.2.4.1.zip`) para criar `Database/Database.db` e
-   `Configuration/IW4MAdminSettings.json`.
-2. Pare o admin e sobreponha os arquivos do release `2026.11.23.2`
-   (`IW4MAdmin-2026.11.23.2.zip`) **preservando**
-   `Configuration/IW4MAdminSettings.json` e `Database/Database.db`.
-3. Inicie o `2026.11.23.2`; as migrações concluem o banco existente.
+1. Inicialize o banco com a imagem oficial antiga
+   `ghcr.io/raidmax/iw4madmin:2026.2.4.1` para criar `Database/Database.db`.
+   No Compose automatizado, isso é feito pelo serviço `iw4madmin-db-init`
+   (`scripts/iw4madmin-db-init.sh` + `config-examples/iw4madmin-bootstrap.json`).
+2. Inicie o `2026.11.23.2` usando o mesmo diretório `/app/Database`; as
+   migrações concluem o banco existente. O serviço `iw4madmin` do exemplo já
+   tem `depends_on` aguardando o init com `service_completed_successfully`.
 
-O `unzip` pode remover o bit de execução de `StartIW4MAdmin.sh`; use
+O init automático não monta a `Configuration`/`Plugins` principais, para que a
+imagem antiga não reescreva o JSON do admin novo nem crie plugins `.js` no
+volume definitivo; ele grava apenas em `/app/Database` e usa uma configuração
+bootstrap descartável dentro do container. Depois de inicializado, o banco é
+persistente e o init detecta `Database.db` existente, saindo sem alterações.
+
+Se preferir fazer o contorno manualmente fora do Compose, use a imagem antiga
+(o release `2026.2.4.1` / asset `IW4MAdmin-2026.2.4.1.zip`), pare-a preservando
+`Database/Database.db` e então inicie o `2026.11.23.2` com a configuração
+desejada. O `unzip` pode remover o bit de execução de `StartIW4MAdmin.sh`; use
 `chmod +x StartIW4MAdmin.sh` ou `dotnet Lib/IW4MAdmin.dll` diretamente.
 
 ### Webfront e login
@@ -172,9 +273,13 @@ O `unzip` pode remover o bit de execução de `StartIW4MAdmin.sh`; use
 
 ### Montagem dos logs no admin
 
-`ManualLogPath` precisa apontar para o arquivo real no filesystem do admin. Como
-o log vive no volume `/data` da instância, monte-o `:ro` no container do admin
-(ou acesse via bind no host, se o admin roda diretamente no host):
+`ManualLogPath` precisa apontar para o arquivo real no filesystem do admin. Na
+integração automatizada do exemplo, o serviço `iw4madmin` monta
+`./instances:/t6instances:ro` e o gerador usa
+`/t6instances/<id>/data/{main|mods/<nome>}/<g_log>`; os binds por instância
+abaixo continuam válidos para um admin externo. Como o log vive no volume
+`/data` da instância, monte-o `:ro` no container do admin (ou acesse via bind
+no host, se o admin roda diretamente no host):
 
 ```yaml
 services:
@@ -359,7 +464,10 @@ Executado com o IW4M-Admin `2026.11.23.2` real e containers T6 descartáveis
 | Parser não reconhecido / `Could not get dvar value for version` | `RConParserVersion`/`EventParserVersion` diferentes ou parser T6 ausente na versão do admin | Usar o mesmo nome de parser T6 nos dois campos e conferir a lista de parsers da sua versão do IW4M-Admin. |
 | Eventos param após rotação | Rotação por rename/unlink ou truncamento durante leitura | Usar `copytruncate`; reiniciar o admin se necessário. |
 | Admin não vê o log em container | Volume não montado no serviço do admin ou caminho interno diferente | Montar `.../logs:/t6logs/...:ro` e usar exatamente o caminho interno em `ManualLogPath`. |
-| `SQLite Error 1: 'no such column: "_ServerId"'` em instalação nova | Bug conhecido da instalação limpa do `2026.11.23.2` (issue #421) | Inicializar o banco com `2026.2.4.1-prerelease`, parar e sobrepor os arquivos do `2026.11.23.2` preservando `Configuration/IW4MAdminSettings.json` e `Database/Database.db`. |
+| `SQLite Error 1: 'no such column: "_ServerId"'` em instalação nova | Bug conhecido da instalação limpa do `2026.11.23.2` (issue #421) | Usar o serviço `iw4madmin-db-init` do perfil `admin` (imagem `2026.2.4.1` cria o schema e o `2026.11.23.2` conclui as migrações) ou repetir o contorno manual preservando `Database/Database.db`. |
+| `iw4madmin-db-init` falhou ou ficou sem banco | Bootstrap ausente, timeout curto ou log de migração sem `Migrations are complete!` | Conferir `docker logs iw4madmin-db-init`, `instances/iw4madmin/Database/` e `IW4M_INIT_TIMEOUT`; o serviço não deve montar `Configuration`/`Plugins` principais. |
+| `ERRO: serviço iw4madmin não encontrado` / `deve montar ./instances em /t6instances` | Compose sem os serviços do perfil `admin` ou sem o bind de `./instances` | Usar o bloco do exemplo com `profiles: ["admin"]` e montar `./instances:/t6instances:ro`; rodar `python3 src/iw4madmin_config.py`. |
+| Admin não monitora um servidor novo | `IW4MAdminSettings.json` desatualizado ou `Servers` não gerado | Adicionar o serviço/CFG, rodar `python3 src/iw4madmin_config.py` e reiniciar o admin (`docker compose stop iw4madmin && docker compose --profile admin up -d iw4madmin`). |
 | Webfront acessível fora de `127.0.0.1` mesmo com `BindUrl` local | O `2026.11.23.2` usa `ListenAnyIP(porta)` e ignora o host do `BindUrl` (`ss` mostra `*:1624`) | Restringir por firewall/reverse proxy/VPN ou `Webfront.EnableConnectionWhitelist`; não expor a porta publicamente. |
 | Não consigo logar no webfront | Nenhum Owner/senha definidos ou Client ID incorreto | No jogo, primeiro jogador roda `!owner`; depois `!setpassword <senha>` (mín. 5) ou `!rt` (token de 4 caracteres, 2 min) e usar o Client ID informado. |
 | `Permission denied` ao iniciar; login do webfront falha | `StartIW4MAdmin.sh` sem bit de execução após `unzip`; senha/token ou Client ID inválido | `chmod +x StartIW4MAdmin.sh` ou `dotnet Lib/IW4MAdmin.dll`; conferir Client ID e senha/token (token é de uso único e expira em 2 min). |

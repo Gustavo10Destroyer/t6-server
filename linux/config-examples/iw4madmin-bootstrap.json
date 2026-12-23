@@ -1,0 +1,16 @@
+{
+  "Id": "t6-server-db-init",
+  "Webfront": {
+    "Enabled": false,
+    "BindUrl": "http://0.0.0.0:1624"
+  },
+  "CommandPrefix": "!",
+  "BroadcastCommandPrefix": "@",
+  "DatabaseProvider": "sqlite",
+  "RConPollRate": 5000,
+  "AutoMessagePeriod": 60,
+  "AutoMessages": [],
+  "GlobalRules": [],
+  "DisallowedClientNames": [],
+  "Servers": []
+}

@@ -332,6 +332,21 @@ def parse_cfg_dvars(text: str) -> dict[str, str]:
     return values
 
 
+def parse_cfg_rcon_whitelist(text: str) -> list[str]:
+    """Extrai os IPs de comandos ``rconWhitelistAdd`` (comando, sem ``set``)."""
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    values: list[str] = []
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        line = _strip_cfg_comment(raw_line.rstrip("\r")).strip()
+        if not line:
+            continue
+        tokens = _tokenize_cfg_line(line, lineno)
+        if len(tokens) >= 2 and tokens[0].lower() == "rconwhitelistadd":
+            values.append(tokens[1])
+    return values
+
+
 def validate_cfg_commands(text: str) -> None:
     """Rejeita `set rconWhitelistAdd/Remove ...` (comandos, não dvars).
 

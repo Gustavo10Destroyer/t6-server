@@ -99,13 +99,18 @@ instances/
   <id>/
     config/server.cfg               # :ro em /config
     data/                           # :rw em /data; persistente e exclusivo
+  iw4madmin/                        # opcional, perfil admin, fora do Git
+    Configuration/IW4MAdminSettings.json  # gerado por src/iw4madmin_config.py (0600)
+    Database/                       # SQLite persistente do admin
 docker-compose.yml                  # local, ignorado pelo Git
 .env                                # opcional, local
 ```
 
 Cada instância tem CFG, `/data`, log e container próprios. Nunca compartilhe
 `data/` entre instâncias. O entrypoint cria os subdiretórios e symlinks do
-baseline dentro de `/data`; não é necessário criá-los manualmente.
+baseline dentro de `/data`; não é necessário criá-los manualmente. O
+`instances/iw4madmin/` só é usado quando o admin é solicitado e também é
+ignorado pelo Git; não versione configs, banco ou logs do admin.
 
 ## Fluxo automatizado
 
@@ -155,6 +160,8 @@ mkdir -p shared/scripts shared/gamesettings shared/mods
   - `rconWhitelistAdd "127.0.0.1"` (comando, **sem `set`**);
   - `rconWhitelistAdd "172.28.0.1"` se for usar a rede `t6net` do exemplo
     (gateway fixo); se mudar subnet/gateway, ajuste esse IP;
+  - `rconWhitelistAdd "172.28.0.20"` se for usar o perfil `admin` do exemplo
+    (IP fixo do `iw4madmin`); se mudar o IP do admin, ajuste nos CFGs;
   - `sv_maprotation` válido para o modo (MP: `execgts tdm.cfg map mp_turbine`;
     ZM: `execgts zm_classic_transit.cfg map zm_transit`).
 - O preflight rejeita `set rconWhitelistAdd ...`; `rconWhitelistAdd` é comando.
@@ -178,7 +185,9 @@ chown -R 1000:1000 instances/*/data
 ```
 
 - `game/`, `instances/*/config/` e `shared/` precisam ser legíveis por uid
-  `1000` (normalmente `0755`/`0644`).
+  `1000` (normalmente `0755`/`0644`). Se houver admin, o conteúdo de
+  `instances/iw4madmin/` também precisa ser gravável por `1000`
+  (`chown -R 1000:1000 instances/iw4madmin`), mantendo `0600` no JSON.
 - Para online, crie `secrets/` com permissões restritas e um arquivo por
   instância; não imprima o conteúdo:
 
@@ -281,8 +290,31 @@ secrets:
   `docker inspect`. Nunca versione `secrets/`.
 
 - Se a rede `t6net` já existir com outro gateway/subnet, não a recrie às
-  cegas: reutilize-a se compatível ou escolha outra rede e ajuste o
+  cegas: reutilize-a se compatível ou escolha outra rede e ajuste os
   `rconWhitelistAdd` dos CFGs.
+
+- Se o pedido incluir IW4M-Admin, adicione ao Compose local os serviços
+  `iw4madmin-db-init` e `iw4madmin` copiados de `docker-compose.example.yml`
+  (perfil `admin`, imagens pinadas por digest), com IP fixo do admin
+  compatível com os CFGs (ex.: `172.28.0.20`), bind
+  `./instances:/t6instances:ro`, volumes persistentes em
+  `./instances/iw4madmin/...`, webfront publicado só em `127.0.0.1` e
+  `depends_on` do admin para o init com
+  `condition: service_completed_successfully`. Depois de ajustar CFGs/serviços:
+
+```bash
+python3 src/iw4madmin_config.py
+docker compose --profile admin config --quiet
+```
+
+  O gerador preserva `IW4MAdminSettings.json` existente, atualiza `Servers`,
+  usa o mesmo `rcon_password`/log/porta dos CFGs e grava o JSON em `0600`; nunca
+  imprima a senha. O `iw4madmin-db-init` contorna o bug de SQLite novo do
+  `2026.11.23.2` usando a imagem `2026.2.4.1`; não monte
+  `Configuration`/`Plugins` principais nele. Detalhes em
+  `linux/docs/iw4madmin.md`. Nunca rode o admin sobre um diretório temporário
+  chamado `linux` sem `-p <projeto-unico>`: o Compose usaria o mesmo project
+  name e poderia recriar/remover containers do deployment real.
 
 ### 6. Subir e validar
 
@@ -290,6 +322,16 @@ secrets:
 docker compose config --quiet
 docker compose up -d
 docker compose ps
+```
+
+Se o admin foi solicitado, suba/valide também com o perfil `admin`:
+
+```bash
+docker compose --profile admin up -d
+docker inspect --format '{{.Name}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' iw4madmin
+curl -fsS "http://127.0.0.1:${IW4M_WEBFRONT_PORT:-1624}/api/information/stats" >/dev/null && echo WEBFRONT_OK
+docker logs --tail=100 iw4madmin-db-init
+docker logs --tail=100 iw4madmin
 ```
 
 Aguarde o primeiro boot (Wine + mapa). O `HEALTHCHECK` tem
@@ -315,7 +357,11 @@ Critérios de sucesso:
   `T6_WATCHDOG_HEARTBEAT`;
 - `docker logs` mostra o plugin `t6-gsc-utils` carregado;
 - cada instância tem `NET_PORT` e porta host de `3074/udp` únicas;
-- mounts `game/config/shared` estão `:ro` e `/data` é gravável pelo uid 1000.
+- mounts `game/config/shared` estão `:ro` e `/data` é gravável pelo uid 1000;
+- se o admin foi solicitado: `iw4madmin-db-init` termina com `0`,
+  `iw4madmin` fica `healthy`, `/api/information/stats` retorna HTTP 200, os
+  logs mostram `Now monitoring` para as instâncias e
+  `instances/iw4madmin/Configuration/IW4MAdminSettings.json` está em `0600`.
 
 Em caso de falha, leia primeiro `docker logs <container>`,
 `/run/t6/status.json` e o game log; não fique reiniciando sem diagnosticar.
@@ -328,7 +374,10 @@ Inclua no relatório final, sem segredos:
 - tabela por instância: `id`, modo, container, `NET_PORT`, porta host de
   `3074/udp`, caminho do CFG, caminho do game log e status de health;
 - comandos para parar (`docker compose stop`) e reiniciar
-  (`docker compose up -d`);
+  (`docker compose up -d`); se houver admin, informe como parar apenas ele
+  (`docker compose stop iw4madmin`) e a URL local do webfront;
+- se houver admin, informe o caminho do `IW4MAdminSettings.json` e o status do
+  init/healthcheck, sem imprimir `rcon_password` ou conteúdo de segredos;
 - onde está a senha RCON (caminho do CFG), sem imprimir o valor;
 - pendências/limitações (ex.: modo online precisa de chave, port forwarding,
   firewall ou IP público; primeira subida demora).
@@ -365,7 +414,12 @@ docker ps --format 'table {{.Names}}\t{{.Ports}}'
   containers separados; portas `4976`/`3074` e `4977`/`3075`.
 - **“Adicione outra instância”**: preserve as existentes; escolha novo `id`,
   próximo `NET_PORT` e próxima porta host para `3074/udp`; adicione serviço e
-  valide.
+  valide. Se houver admin, rode `python3 src/iw4madmin_config.py` e reinicie
+  `iw4madmin`.
+- **“Configure o IW4M-Admin”**: adicione os serviços do perfil `admin` do
+  exemplo, inclua `rconWhitelistAdd "172.28.0.20"` nos CFGs, rode
+  `python3 src/iw4madmin_config.py`, suba com `--profile admin` e valide init,
+  healthcheck, webfront HTTP 200 e `Now monitoring` para cada instância.
 - **“Configure online”**: exija o arquivo da chave; use `LAN_MODE=0` e
   `SERVER_KEY_FILE` via Docker Secret; portas `NET_PORT:NET_PORT/udp` 1:1;
   informe que port forwarding/IP público/firewall são responsabilidade do host
@@ -394,6 +448,16 @@ docker ps --format 'table {{.Names}}\t{{.Ports}}'
   supervisor/processo termina.
 - **Conflito de porta**: duas instâncias usando o mesmo `NET_PORT` ou a mesma
   porta host para `3074/udp`; corrija os mapeamentos.
+- **Admin não inicia / `no such column: "_ServerId"`**: o serviço
+  `iw4madmin-db-init` deve rodar antes com a imagem `2026.2.4.1` e sair `0`;
+  veja `docker logs iw4madmin-db-init`, `instances/iw4madmin/Database/` e não
+  monte `Configuration`/`Plugins` principais no init.
+- **`ERRO: serviço iw4madmin não encontrado` / `deve montar ./instances em /t6instances`**:
+  ajuste o Compose com o perfil `admin` e o bind `./instances:/t6instances:ro`;
+  depois rode `python3 src/iw4madmin_config.py`.
+- **Admin não monitora uma instância**: rode `python3 src/iw4madmin_config.py`
+  (o JSON preserva ajustes e atualiza `Servers`) e reinicie apenas o admin com
+  `docker compose stop iw4madmin && docker compose --profile admin up -d iw4madmin`.
 - **Windows/WSL**: confirme Docker Desktop com containers Linux e WSL
   Integration; mantenha os binds em `~/t6-server`, não em `/mnt/c`. Para acesso
   externo, só abra firewall/port forwarding com pedido explícito do usuário.
@@ -405,10 +469,15 @@ cd "$(git rev-parse --show-toplevel)/linux"
 python3 -m unittest discover -s tests/unit -v
 ```
 
-- A suíte unitária usa somente Python stdlib e não precisa de Docker.
+- A suíte unitária usa somente Python stdlib e não precisa de Docker; inclui
+  os testes do parser de whitelist e de `src/iw4madmin_config.py`.
 - O teste de integração nativa (`tests/integration/native_smoke.py`) exige
   Wine, arquivos reais do BO2 e instalação do Plutonium; não o execute se esses
   recursos não estiverem disponíveis ou sem pedido.
+- O benchmark de boot (`tests/integration/boot_benchmark.py`) exige Docker,
+  imagem `t6-server:latest` e `game/` reais; ele cria containers temporários e
+  os remove ao final. Não o execute sem pedido explícito nem durante um
+  deployment em produção.
 - Não faça commit/push sem pedido explícito. Se alterar código do projeto,
   rode os testes unitários e relate o resultado.
 
@@ -423,5 +492,6 @@ Uma configuração automatizada está concluída quando:
    carregado;
 4. as portas estão publicadas sem conflito e, em online, 1:1;
 5. o usuário recebeu um resumo sem segredos, com caminhos, status e comandos
-   de operação;
+   de operação; se houver admin, init/healthcheck/webfront e monitoramento
+   foram validados e `IW4MAdminSettings.json` está em `0600`;
 6. nenhum segredo, arquivo de jogo ou dado de runtime foi versionado.

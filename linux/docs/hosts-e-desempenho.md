@@ -134,6 +134,59 @@ Medições observadas em Linux nativo, cache quente (container Docker com
 - Healthcheck Docker: transição para `healthy` em menos de 30 s após o boot.
 - Resposta RCON e encerramento gracioso (`quit`): ~1–2 s.
 
+### Benchmark de boot e reinício de mapa (WSL2, 2026-12-23)
+
+Medição reproduzível com `tests/integration/boot_benchmark.py` e o GSC
+`tests/integration/boot_benchmark.gsc` (`T6_BENCH_MAIN` em `main()` e
+`T6_BENCH_INIT` em `init()`). O runner cria um projeto/containers temporários,
+usa os mesmos mapas dos exemplos (`mp_turbine`/`tdm` e
+`zm_transit`/`zclassic`), mede os marcos no game log e no `docker logs -t`, e
+remove tudo ao final sem tocar no `docker-compose.yml`/`instances/` locais.
+MP e ZM foram medidos isoladamente, com 1 execução descartada (warmup) e 5
+execuções válidas por modo; cada boot frio recria o container (novo
+`WINEPREFIX`).
+
+Ambiente: Windows 10 Pro + WSL2 Ubuntu-24.04, Docker Desktop
+`linux/amd64`, imagem `t6-server:latest` (`sha256:e6636a24...`).
+
+| Medida | MP (`mp_turbine`) | ZM (`zm_transit`) |
+|---|---:|---:|
+| Boot frio: container start → `T6_BENCH_INIT` (mediana) | 23,37 s | 24,10 s |
+| Boot frio: container start → `T6_BENCH_INIT` (média / faixa) | 23,49 s (23,03–24,20) | 24,49 s (23,40–26,66) |
+| `wineboot -i` (mediana / faixa) | 14,00 s (13,7–14,3) | 14,60 s (14,1–16,9) |
+| Processo spawn → `T6_BENCH_INIT` (mediana) | 9,16 s | 9,21 s |
+| `InitGame:` → `T6_BENCH_INIT` (mediana) | 0,501 s | 0,870 s |
+| `T6_BENCH_MAIN` → `T6_BENCH_INIT` (mediana) | 0,046 s | 0,098 s |
+| Reinício de mapa (`map_rotate` RCON → novo `T6_BENCH_INIT`, mediana) | 1,80 s | 3,33 s |
+| Reinício: RCON → `ShutdownGame:` (mediana) | 0,314 s | 0,316 s |
+| Reinício: `ShutdownGame:` → novo `InitGame:` (mediana) | 0,986 s | 2,161 s |
+| Reinício: novo `InitGame:` → novo `T6_BENCH_INIT` (mediana) | 0,496 s | 0,851 s |
+
+Leitura dos resultados:
+
+- O `init()` do script do usuário é executado cerca de 46 ms (MP) ou 98 ms (ZM)
+  depois do `main()`, confirmando que a inicialização dos scripts é curta; a
+  maior parte do boot ocorre antes do `InitGame:` (Wine/bootstrapper/engine).
+- O boot frio inclui o `wineboot -i` (~14–15 s neste WSL2). A partir do spawn
+  do processo, o servidor leva ~9,2 s até o `T6_BENCH_INIT` nos dois modos.
+- O reinício de mapa via `map_rotate` é mais rápido que um boot completo:
+  ~1,8 s (MP) e ~3,3 s (ZM). O ZM gasta mais tempo entre `ShutdownGame:` e o
+  novo `InitGame:` (~2,16 s contra ~0,99 s do MP).
+- Os números de boot frio no WSL2 são maiores que a referência Linux nativo
+  acima, principalmente pelo custo do `wineboot -i`/overlay do Docker Desktop;
+  use os mesmos mapas e o mesmo host para comparar versões.
+
+Para reproduzir (dentro de `linux/`, com Docker, `t6-server:latest` e `game/`
+reais):
+
+```bash
+python3 tests/integration/boot_benchmark.py --runs 5
+```
+
+O script usa `game/` (padrão desta árvore), `--warmup 1` e `--services mp zm` por
+padrão; `--output /tmp/resultado.json` salva as amostras. Ele não usa o RCON do
+supervisor nem altera o `runtime.json` dos containers locais.
+
 Para medir no seu ambiente, use `docker inspect`/eventos e o
 `updated_at`/`last_heartbeat` de `/run/t6/status.json`:
 

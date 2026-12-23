@@ -12,7 +12,7 @@ modos; cada servidor roda em seu próprio container com configuração,
 credenciais, storage persistente e log exclusivos.
 
 > **Status de validação:** implementação concluída e validada em host Linux
-> AMD64 — 75 testes unitários, integração nativa com Wine e arquivos reais do
+> AMD64 — 91 testes unitários, integração nativa com Wine e arquivos reais do
 > jogo, build/smoke Docker (MP+ZM simultâneos, binds `:ro`, healthcheck,
 > RCON/whitelist, `docker stop` gracioso, restart pós-crash e plugin
 > `t6-gsc-utils`), listagem online (B2) e IW4M-Admin `2026.11.23.2` real (B3).
@@ -175,6 +175,12 @@ lados de `ports`.
 
 > Para usar somente uma instância, remova o outro serviço do compose. O nome do
 > serviço é usado apenas pelo Compose; não há dependência entre `t6mp` e `t6zm`.
+>
+> Opcionalmente, para incluir o IW4M-Admin compartilhado, rode
+> `python3 src/iw4madmin_config.py` e depois
+> `docker compose --profile admin up -d`; detalhes em
+> [Integração com IW4M-Admin](#integração-com-iw4m-admin) e
+> [docs/iw4madmin.md](docs/iw4madmin.md).
 
 ## Modo online (master server)
 
@@ -533,18 +539,39 @@ restart.
 
 ## Integração com IW4M-Admin
 
-O IW4M-Admin é externo à imagem e opcional — o servidor funciona sem ele. Use
-`ManualLogPath` para apontar cada instância ao log montado `:ro` no container do
-admin, configure o parser Plutonium T6 e a mesma senha RCON do CFG; adicione o IP
-de origem do admin com `rconWhitelistAdd "IP"` (sem `set`). O `g_log` precisa ser único por
+O IW4M-Admin é externo à imagem e opcional — o servidor funciona sem ele. O
+`docker-compose.example.yml` inclui um perfil `admin` que sobe o admin oficial
+compartilhado para todas as instâncias T6, com `ManualLogPath`, parser Plutonium
+T6 e RCON gerados automaticamente a partir dos CFGs:
+
+```bash
+# Cada CFG precisa de rconWhitelistAdd "127.0.0.1" e "172.28.0.20"
+# (IP fixo do admin na rede t6net; os exemplos já incluem).
+python3 src/iw4madmin_config.py
+docker compose --profile admin up -d
+curl -fsS http://127.0.0.1:1624/api/information/stats >/dev/null && echo WEBFRONT_OK
+```
+
+O script gera/atualiza `instances/iw4madmin/Configuration/IW4MAdminSettings.json`
+(0600) preservando configurações existentes; o serviço `iw4madmin-db-init`
+inicializa o SQLite com a imagem antiga `2026.2.4.1` (contorno do bug
+`_ServerId`) antes de o admin `2026.11.23.2` iniciar. O webfront é publicado em
+`127.0.0.1:1624` por padrão. Para parar apenas o admin:
+`docker compose stop iw4madmin`.
+
+Para usar um admin externo, aponte `ManualLogPath` para o log montado `:ro`,
+configure o parser e a mesma senha RCON do CFG, e adicione o IP de origem do
+admin com `rconWhitelistAdd "IP"` (sem `set`). O `g_log` precisa ser único por
 servidor e o heartbeat `T6_WATCHDOG_HEARTBEAT <n>` é uma linha desconhecida que o
 parser ignora.
 
 A integração foi validada com o IW4M-Admin `2026.11.23.2` real (incluindo
-webfront/login, restart e `copytruncate`); a versão tem bug conhecido em
-instalação limpa no SQLite e ignora o host do `Webfront.BindUrl` (escuta em
-todas as interfaces). Detalhes, contorno, exemplo de configuração, topologia de
-rede/whitelist e diagnóstico estão em [docs/iw4madmin.md](docs/iw4madmin.md).
+webfront/login, restart e `copytruncate`) e o fluxo automatizado do perfil
+`admin` foi validado em 2026-12-23 (init, banco, healthcheck, webfront HTTP 200
+e monitoramento de MP/ZM). A versão tem bug conhecido em instalação limpa no
+SQLite e ignora o host do `Webfront.BindUrl` (escuta em todas as interfaces).
+Detalhes, contorno, configuração, topologia de rede/whitelist e diagnóstico
+estão em [docs/iw4madmin.md](docs/iw4madmin.md).
 
 ## Atualização e rollback
 
@@ -626,6 +653,17 @@ heartbeats antigos ignorados), `zm` (heartbeat/RCON/SIGTERM), `mod`
 (`FS_GAME=mods/<nome>` com scripts compartilhados da raiz e do mod, gamesettings
 compartilhado e log em `/data/mods/<nome>/logs`), `crash` (`SIGKILL` no processo
 Wine → `UNHEALTHY/process_exit`, saída 1, sem processos Wine remanescentes).
+
+Benchmark de boot e reinício de mapa (Docker + `game/` reais; cria e remove
+containers temporários, sem tocar no Compose/instâncias locais):
+
+```bash
+python3 tests/integration/boot_benchmark.py --runs 5 --output /tmp/boot-bench.json
+```
+
+Ele usa `tests/integration/boot_benchmark.gsc` (`T6_BENCH_MAIN`/`T6_BENCH_INIT`)
+e os mapas `mp_turbine`/`tdm` e `zm_transit`/`zclassic`; resultados e
+metodologia em [docs/hosts-e-desempenho.md](docs/hosts-e-desempenho.md).
 
 O plugin foi validado separadamente com uma cópia nativa do Plutonium contendo
 `plugins/t6-gsc-utils.dll` e um script GSC de probe via `/shared/scripts`

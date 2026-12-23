@@ -39,8 +39,12 @@
 # publicada (conexões locais chegam ao container com o IP do gateway). Jogadores
 # externos/LAN chegam com o próprio IP de origem (o DNAT do Docker preserva a
 # origem) e continuam bloqueados pela whitelist; o RCON também exige senha. Se
-# alterar subnet/gateway aqui, ajuste o rconWhitelistAdd nos CFGs. A rede t6net
-# também pode ser usada pelo admin (ver docs/iw4madmin.md, arranjo A).
+# alterar subnet/gateway aqui, ajuste o rconWhitelistAdd nos CFGs. A mesma rede
+# atende ao admin (perfil "admin", serviços iw4madmin-db-init e iw4madmin) com
+# IP fixo 172.28.0.20; os CFGs de exemplo já incluem esse IP na whitelist.
+# O admin é opcional: suba-o com `docker compose --profile admin up -d` após
+# gerar instances/iw4madmin/Configuration/IW4MAdminSettings.json com
+# `python3 src/iw4madmin_config.py` (ver docs/iw4madmin.md).
 #
 # Online x LAN: por padrão LAN_MODE=1 (não anuncia no master server). Para
 # produção online, use LAN_MODE=0 com SERVER_KEY_FILE via Docker Secrets
@@ -82,7 +86,8 @@ services:
     # secrets:
     #   - t6_server_key_mp
     networks:
-      - t6net
+      t6net:
+        ipv4_address: 172.28.0.11
     ports:
       - "${T6MP_NET_PORT:-4976}:${T6MP_NET_PORT:-4976}/udp"
       - "3074:3074/udp"
@@ -113,7 +118,8 @@ services:
     # secrets:
     #   - t6_server_key_zm
     networks:
-      - t6net
+      t6net:
+        ipv4_address: 172.28.0.12
     ports:
       - "${T6ZM_NET_PORT:-4977}:${T6ZM_NET_PORT:-4977}/udp"
       # Socket secundário Demonware (3074/udp no container), remapeado para
@@ -125,13 +131,78 @@ services:
       - ./instances/zm-1/data:/data
       - ./shared:/shared:ro
 
+  # Inicializador opcional do banco do IW4M-Admin. A imagem antiga (2026.2.4.1)
+  # cria o schema SQLite; a imagem nova (2026.11.23.2) falha em banco novo por
+  # causa da migração "_ServerId". Se Database.db já existir, este serviço sai
+  # sem alterar nada. Rode o gerador de configuração antes de subir o admin:
+  #   python3 src/iw4madmin_config.py
+  #   docker compose --profile admin up -d
+  iw4madmin-db-init:
+    image: ghcr.io/raidmax/iw4madmin:2026.2.4.1@sha256:72ccf1b33983cdc64071b77fca8acac49943093aa74d41ae35ffbb89d8b15a46
+    container_name: iw4madmin-db-init
+    profiles: ["admin"]
+    restart: "no"
+    stop_grace_period: 15s
+    entrypoint: ["/bin/sh", "/init.sh"]
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      IW4M_INIT_TIMEOUT: "180"
+    volumes:
+      - ./instances/iw4madmin/Database:/app/Database
+      - ./config-examples/iw4madmin-bootstrap.json:/bootstrap-settings.json:ro
+      - ./scripts/iw4madmin-db-init.sh:/init.sh:ro
+    networks:
+      - t6net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # IW4M-Admin compartilhado para todas as instâncias T6 (perfil "admin").
+  # A configuração em instances/iw4madmin/Configuration/IW4MAdminSettings.json
+  # é gerada por src/iw4madmin_config.py, que lê os CFGs e este Compose.
+  iw4madmin:
+    image: ghcr.io/raidmax/iw4madmin:2026.11.23.2@sha256:efca23a18a79e7853aed115460d996095c811413af32198b1dcaf7345f4ccaf7
+    container_name: iw4madmin
+    profiles: ["admin"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      iw4madmin-db-init:
+        condition: service_completed_successfully
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+    # O host do Webfront.BindUrl é ignorado pela imagem (ListenAnyIP); publique
+    # apenas em loopback no host e restrinja por firewall/VPN/reverse proxy.
+    ports:
+      - "127.0.0.1:${IW4M_WEBFRONT_PORT:-1624}:1624/tcp"
+    volumes:
+      - ./instances/iw4madmin/Configuration:/app/Configuration
+      - ./instances/iw4madmin/Database:/app/Database
+      - ./instances/iw4madmin/Log:/app/Log
+      - ./instances/iw4madmin/Plugins:/app/Plugins
+      - ./instances/iw4madmin/Localization:/app/Localization
+      - ./instances:/t6instances:ro
+    networks:
+      t6net:
+        ipv4_address: 172.28.0.20
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 # Rede com gateway fixo (172.28.0.1) para o RCON funcionar no host/cliente local
 # pela porta publicada: conexões originadas no host chegam ao container com o IP
 # do gateway; por isso 172.28.0.1 está na whitelist dos CFGs de exemplo. Jogadores
 # externos/LAN chegam com o próprio IP de origem (o Docker preserva o IP no DNAT)
 # e continuam bloqueados pela whitelist; o RCON também exige senha. Se mudar a
 # subnet/gateway aqui, ajuste rconWhitelistAdd nos CFGs. A mesma rede atende ao
-# arranjo A de docs/iw4madmin.md (admin na rede t6net).
+# admin (perfil "admin", IP fixo 172.28.0.20). Os IPs fixos 172.28.0.11/12/20
+# evitam que a whitelist quebre ao recriar os containers.
 networks:
   t6net:
     ipam:
