@@ -92,7 +92,7 @@ de teste, pode usar `LAN_MODE=1` com uma instância MP em `mp-1` e porta `4976`.
 Dentro de `linux/`:
 
 ```text
-game/                               # BO2 original, :ro, compartilhado
+game/                               # subconjunto mínimo do BO2, :ro, compartilhado
 shared/                             # opcional, :ro, compartilhado
 secrets/                            # opcional, chaves online, fora do Git
 instances/
@@ -118,14 +118,16 @@ ignorado pelo Git; não versione configs, banco ou logs do admin.
 
 1. Entre em `linux/`.
 2. Se `game/` já existir, valide. Se não, peça o caminho da instalação PC do
-   BO2 e copie para `game/` **dentro do ext4** (não crie symlink/bind para
-   `/mnt/c` ou `C:\`):
+   BO2 e use o deploy reduzido para copiar somente o necessário para `game/`
+   **dentro do ext4** (não crie symlink/bind para `/mnt/c`, `/mnt/d` ou
+   `C:\`):
 
 ```bash
-mkdir -p game
-# Exemplo com origem no Windows/WSL; copie, não monte diretamente:
-rsync -a --info=progress2 "/mnt/d/caminho/do/bo2/" game/
-# Alternativa: cp -a "/mnt/d/caminho/do/bo2/." game/
+# Copia binkw32.dll, localization_mp/zm.txt e fastfiles MP/ZM de
+# zone/all e zone/english; ignora .ipak, campanha, áudio, vídeo etc.
+python3 scripts/deploy_game.py "/mnt/d/caminho/do/bo2"
+# Aceita caminho do Windows (D:\...) via wslpath; use --dry-run para simular
+# e --force somente com pedido explícito para substituir game/ existente.
 ```
 
 3. Valide os arquivos mínimos antes de prosseguir:

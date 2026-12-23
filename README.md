@@ -42,8 +42,9 @@ incluídos na imagem.
   (`~/t6-server`), não em `C:\`/`/mnt/c` (ver
   [docs/hosts-e-desempenho.md](linux/docs/hosts-e-desempenho.md)).
 - **Arquivos originais do BO2 (PC)** para montar em `./game`: `binkw32.dll`,
-  `localization*.txt`, `zone/all/*.ff` e `zone/english/*.ff`. Não fazem parte
-  do repositório nem da imagem.
+  `localization_mp.txt`, `localization_zm.txt` e os fastfiles MP/ZM de
+  `zone/all` e `zone/english` (`scripts/deploy_game.py` copia só esse
+  subconjunto, ~1,7 GB). Não fazem parte do repositório nem da imagem.
 - **Portas UDP livres** no host (exemplo): `4976/udp` e `3074/udp` (MP),
   `4977/udp` e `3075/udp` (ZM).
 - **Disco:** ~3 GB para a imagem, alguns GB para cache de build, ~2 GB por
@@ -61,7 +62,7 @@ t6-server/
     ├── docker-compose.example.yml
     ├── config-examples/
     ├── src/
-    ├── scripts/       # init do SQLite do IW4M-Admin
+    ├── scripts/       # deploy do jogo e init do SQLite do IW4M-Admin
     ├── docs/
     ├── tests/
     ├── README.md      # referência detalhada
@@ -159,20 +160,29 @@ Pelo Explorer/VS Code, a pasta aparece em
 
 #### 2. Coloque os arquivos originais do BO2 em `game/`
 
-Copie a instalação de PC do jogo para `./game` (o container monta somente
-leitura):
+Use o script de deploy para copiar somente o necessário para o servidor
+(`binkw32.dll`, `localization_mp.txt`, `localization_zm.txt` e os fastfiles
+MP/ZM de `zone/all` e `zone/english`). Ele ignora `.ipak`, campanha, outras
+línguas e as pastas `sound/`, `video/`, `players/` etc., reduzindo o jogo de
+~17 GB para ~1,7 GB:
 
 ```bash
-# Linux/WSL, a partir de linux/
-rsync -a /caminho/do/bo2/ game/
-# ou: cp -a /caminho/do/bo2/. game/
+# Linux/WSL, a partir de linux/; o container monta ./game somente leitura
+python3 scripts/deploy_game.py /caminho/do/bo2
 ```
 
 No Windows/WSL, se o jogo estiver em `D:\SteamLibrary\...`:
 
 ```bash
-cp -a /mnt/d/SteamLibrary/steamapps/common/"Call of Duty Black Ops II"/. game/
+python3 scripts/deploy_game.py "/mnt/d/SteamLibrary/steamapps/common/Call of Duty Black Ops II"
+# ou informe o caminho do Windows (convertido via wslpath):
+python3 scripts/deploy_game.py 'D:\SteamLibrary\steamapps\common\Call of Duty Black Ops II'
 ```
+
+O script usa staging e se recusa a substituir um `game/` não vazio sem
+`--force`; use `--dry-run` para ver quantos arquivos e quanto seria copiado.
+Execute-o a partir do clone no WSL (`~/t6-server/linux`): o destino padrão é
+`./game` no próprio clone, e destinos em `/mnt/...` são recusados.
 
 Confira o mínimo esperado:
 
@@ -373,11 +383,13 @@ cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
 
 ### 2. Copie os arquivos originais do BO2
 
-Copie a instalação de PC do jogo para `./game` (somente leitura no container):
+Use o script de deploy para copiar somente os arquivos necessários do BO2 para
+`./game` (somente leitura no container; ~1,7 GB, sem `.ipak`, campanha, áudio ou
+vídeo):
 
 ```bash
-rsync -a /caminho/do/bo2/ game/
-# ou: cp -a /caminho/do/bo2/. game/
+python3 scripts/deploy_game.py /caminho/do/bo2
+# --dry-run apenas calcula; --force substitui um game/ existente
 ```
 
 ### 3. Ajuste os CFGs e as permissões
@@ -527,10 +539,11 @@ cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
 ```
 
 Copie os arquivos originais do BO2 do disco do Windows para o WSL2 (cópia
-única; depois o jogo roda em disco Linux):
+única e reduzida; depois o jogo roda em disco Linux):
 
 ```bash
-cp -a /mnt/c/caminho/para/bo2/. game/
+python3 scripts/deploy_game.py "/mnt/c/caminho/para/bo2"
+# ou: python3 scripts/deploy_game.py 'C:\caminho\para\bo2'
 ```
 
 Edite os CFGs em `instances/*/config/server.cfg` (troque a senha RCON e o

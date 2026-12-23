@@ -112,9 +112,11 @@ credenciais, storage persistente e log exclusivos.
   `C:\`/`/mnt/c` — ver [docs/hosts-e-desempenho.md](docs/hosts-e-desempenho.md)
   e o [guia de início](../README.md#começando-com-host-windows-wsl2).
 - Arquivos originais do Call of Duty: Black Ops II (cópia de PC) disponíveis no
-  host para montar em `/game:ro`: `binkw32.dll`, `localization*.txt` e as pastas
-  `zone/all/*.ff` e `zone/english/*.ff`. **Esses arquivos não fazem parte da
-  imagem** e não são redistribuídos por este projeto.
+  host para montar em `/game:ro`: `binkw32.dll`, `localization_mp.txt`,
+  `localization_zm.txt` e os fastfiles MP/ZM de `zone/all` e `zone/english`.
+  Use `scripts/deploy_game.py` para copiar somente esse subconjunto (~1,7 GB);
+  **esses arquivos não fazem parte da imagem** e não são redistribuídos por
+  este projeto.
 - Portas UDP livres no host: no exemplo, `4976/udp` e `3074/udp` (MP) e
   `4977/udp` e `3075/udp` (ZM). A porta do jogo/RCON é definida por `NET_PORT`
   (padrão `4976`; exemplo usa `4976` no MP e `4977` no ZM) e deve ser publicada
@@ -139,8 +141,10 @@ mkdir -p instances/mp-1/config instances/mp-1/data \
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
 cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
 
-# 2. Copie ou monte os arquivos originais do jogo em ./game (somente leitura).
-#    Ex.: rsync -a /caminho/do/bo2/ ./game/
+# 2. Copie somente os arquivos necessários do BO2 em ./game (somente leitura).
+#    Ex.: python3 scripts/deploy_game.py /caminho/do/bo2
+#    No WSL, aceita /mnt/d/... ou D:\...; use --dry-run para simular e
+#    --force para substituir um game/ existente.
 
 # 3. Edite as senhas RCON (os exemplos usam um placeholder) e o maprotation.
 #    Depois ajuste permissões do storage para o uid/gid 1000 do container:
@@ -281,7 +285,7 @@ ainda aguarda o Wine encerrar após o período de graça.
 
 | Caminho no container | Tipo | Conteúdo |
 |---|---|---|
-| `/game` | bind `:ro` compartilhado | Arquivos originais do BO2 (`.ff`, DLLs, textos). Validado pelo preflight (`zone/all` e `zone/english` com `.ff` legíveis). |
+| `/game` | bind `:ro` compartilhado | Subconjunto mínimo do BO2 gerado por `scripts/deploy_game.py`: `binkw32.dll`, `localization_mp/zm.txt` e fastfiles MP/ZM de `zone/all` e `zone/english` (sem `.ipak`, campanha, áudio ou vídeo). Validado pelo preflight. |
 | `/config` | bind `:ro` por instância | CFG individual (`/config/<SERVER_CFG>`). Nunca é escrito pelo container. |
 | `/data` | bind ou named volume gravável | Storage persistente da instância: logs do jogo, scripts, `gamesettings`, `recipes`, `mods`, `players`, demos etc. O jogo enxerga como `storage/t6`. |
 | `/shared` | bind `:ro` opcional | `scripts/`, `gamesettings/` e `mods/<nome>/` compartilhados entre instâncias. |
