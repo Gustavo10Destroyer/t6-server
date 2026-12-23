@@ -10,6 +10,7 @@ import sys
 import time
 
 from config import (
+    BASE_CFG_NAMES,
     ConfigError,
     Paths,
     RuntimeConfig,
@@ -161,6 +162,50 @@ def link_active_cfg(config_file: str, data_dir: str) -> str:
     link = os.path.join(runtime_dir, "active.cfg")
     _atomic_symlink(target, link)
     return link
+
+
+def copy_base_cfgs(config_dir: str, data_dir: str, log=_default_log) -> list[str]:
+    """Copia CFGs base de /config para /data, onde o ``exec`` do T6 os procura."""
+    copied: list[str] = []
+    for name in BASE_CFG_NAMES:
+        src = os.path.join(config_dir, name)
+        if not os.path.isfile(src):
+            continue
+        dest = os.path.join(data_dir, name)
+        if os.path.isdir(dest) and not os.path.islink(dest):
+            raise _err(f"não foi possível copiar {src}: {dest} é diretório")
+        try:
+            with open(src, "rb") as handle:
+                content = handle.read()
+        except OSError as exc:
+            raise _err(f"não foi possível ler {src}: {exc.strerror or exc}") from None
+        current = None
+        if os.path.isfile(dest):
+            try:
+                with open(dest, "rb") as handle:
+                    current = handle.read()
+            except OSError:
+                current = None
+        if current == content:
+            continue
+        tmp = f"{dest}.tmp.{os.getpid()}"
+        try:
+            with open(tmp, "wb") as handle:
+                handle.write(content)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, dest)
+        except OSError as exc:
+            try:
+                if os.path.lexists(tmp):
+                    os.unlink(tmp)
+            except OSError:
+                pass
+            raise _err(
+                f"não foi possível copiar {src} para {dest}: {exc.strerror or exc}"
+            ) from None
+        copied.append(name)
+        log(f"config base: {name} copiado de {src} para {dest}")
+    return copied
 
 
 def ensure_heartbeat(paths: Paths, log=_default_log) -> str:
@@ -383,6 +428,8 @@ def prepare(
 
     active_cfg = link_active_cfg(runtime.config_file, paths.data_dir)
     log(f"config ativa: {active_cfg} -> {os.path.abspath(runtime.config_file)}")
+
+    copy_base_cfgs(paths.config_dir, paths.data_dir, log=log)
 
     heartbeat_link = ensure_heartbeat(paths, log=log)
     log(f"heartbeat: {heartbeat_link} -> {os.path.abspath(paths.heartbeat_src)}")

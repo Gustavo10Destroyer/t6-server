@@ -111,6 +111,29 @@ class PrepareTests(unittest.TestCase):
             if was_link:
                 self.assertEqual(os.readlink(path), target, path_str)
 
+    def test_prepare_copies_base_cfg_from_config_to_data(self):
+        data = Path(self.paths.data_dir)
+        config = Path(self.paths.config_dir)
+        write_file(config / "server.cfg", VALID_CFG + "exec base_dedicated_mp.cfg\n")
+        write_file(config / "base_dedicated_mp.cfg", "// base\nsv_voice 1\n")
+        write_file(config / "base_dedicated_zm.cfg", "// base zm\n")
+
+        self.run_prepare()
+
+        dest = data / "base_dedicated_mp.cfg"
+        self.assertTrue(dest.is_file())
+        self.assertFalse(dest.is_symlink())
+        self.assertEqual(dest.read_text(), "// base\nsv_voice 1\n")
+        self.assertEqual(stat.S_IMODE(dest.stat().st_mode), 0o644)
+        self.assertTrue((data / "base_dedicated_zm.cfg").is_file())
+        self.assertTrue(any("config base: base_dedicated_mp.cfg" in line for line in self.logs))
+
+        write_file(config / "base_dedicated_mp.cfg", "// base atualizado\nsv_voice 0\n")
+        self.logs.clear()
+        self.run_prepare()
+        self.assertEqual(dest.read_text(), "// base atualizado\nsv_voice 0\n")
+        self.assertTrue(any("config base: base_dedicated_mp.cfg" in line for line in self.logs))
+
     def test_prepare_fs_game_creates_mod_log_base(self):
         env = dict(self.env, FS_GAME="mods/testmod")
         runtime = self.run_prepare(env=env)

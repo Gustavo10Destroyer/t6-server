@@ -150,7 +150,9 @@ mkdir -p instances/mp-1/config instances/mp-1/data \
          instances/zm-1/config instances/zm-1/data \
          shared/scripts shared/gamesettings shared/mods game
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
+cp config-examples/base_dedicated_mp.cfg instances/mp-1/config/
 cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
+cp config-examples/base_dedicated_zm.cfg instances/zm-1/config/
 cp docker-compose.example.yml docker-compose.yml
 ```
 
@@ -195,8 +197,15 @@ find game/zone/english -maxdepth 1 -name '*.ff' | wc -l
 #### 3. Edite os CFGs de cada instância
 
 Edite `instances/mp-1/config/server.cfg` e
-`instances/zm-1/config/server.cfg`. Cada arquivo é a configuração completa
-daquela instância. Os campos obrigatórios/importantes são:
+`instances/zm-1/config/server.cfg`. Cada `server.cfg` é a configuração primária
+da instância e começa com `exec base_dedicated_mp.cfg` ou
+`exec base_dedicated_zm.cfg`: o base (copiado para `config/` junto com o
+`server.cfg`) fornece defaults genéricos ativos, e o `server.cfg` os sobrescreve
+em seguida. O supervisor copia o base de `/config` para `/data` no início para o
+`exec` relativo do jogo funcionar; por isso o base não deve conter
+`g_log`/`rcon_*`/whitelist ativos (essas linhas ficam no CFG primário e são
+validadas pelo preflight). Os campos obrigatórios/importantes do `server.cfg`
+são:
 
 ```cfg
 set sv_hostname "T6 MP Exemplo"
@@ -378,7 +387,9 @@ cp docker-compose.example.yml docker-compose.yml
 mkdir -p instances/mp-1/config instances/mp-1/data \
          instances/zm-1/config instances/zm-1/data shared game
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
+cp config-examples/base_dedicated_mp.cfg instances/mp-1/config/
 cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
+cp config-examples/base_dedicated_zm.cfg instances/zm-1/config/
 ```
 
 ### 2. Copie os arquivos originais do BO2
@@ -535,7 +546,9 @@ cp docker-compose.example.yml docker-compose.yml
 mkdir -p instances/mp-1/config instances/mp-1/data \
          instances/zm-1/config instances/zm-1/data shared game
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
+cp config-examples/base_dedicated_mp.cfg instances/mp-1/config/
 cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
+cp config-examples/base_dedicated_zm.cfg instances/zm-1/config/
 ```
 
 Copie os arquivos originais do BO2 do disco do Windows para o WSL2 (cópia

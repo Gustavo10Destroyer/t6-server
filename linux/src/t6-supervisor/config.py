@@ -20,6 +20,7 @@ MAX_TIMEOUT = 3600.0
 
 TRACKED_DVARS = ("g_log", "g_logsync", "rcon_password")
 SET_COMMANDS = {"set", "seta", "setu", "sets"}
+BASE_CFG_NAMES = ("base_dedicated_mp.cfg", "base_dedicated_zm.cfg")
 TIMEOUT_ENVS = (
     ("HEARTBEAT_TIMEOUT", "heartbeat", DEFAULT_HEARTBEAT_TIMEOUT),
     ("STARTUP_TIMEOUT", "startup", DEFAULT_STARTUP_TIMEOUT),
@@ -332,6 +333,21 @@ def parse_cfg_dvars(text: str) -> dict[str, str]:
     return values
 
 
+def parse_cfg_execs(text: str) -> list[str]:
+    """Extrai os destinos de comandos ``exec`` no CFG principal."""
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    values: list[str] = []
+    for lineno, raw_line in enumerate(text.splitlines(), 1):
+        line = _strip_cfg_comment(raw_line.rstrip("\r")).strip()
+        if not line:
+            continue
+        tokens = _tokenize_cfg_line(line, lineno)
+        if len(tokens) >= 2 and tokens[0].lower() == "exec":
+            values.append(tokens[1])
+    return values
+
+
 def parse_cfg_rcon_whitelist(text: str) -> list[str]:
     """Extrai os IPs de comandos ``rconWhitelistAdd`` (comando, sem ``set``)."""
     if text.startswith("\ufeff"):
@@ -416,6 +432,19 @@ def load_runtime_config(env: dict, paths: Paths) -> RuntimeConfig:
 
     dvars = parse_cfg_dvars(text)
     validate_cfg_commands(text)
+    for target in parse_cfg_execs(text):
+        normalized = target.replace("\\", "/")
+        name = os.path.basename(normalized)
+        if name not in BASE_CFG_NAMES:
+            continue
+        if normalized != name:
+            raise ConfigError(
+                f"CFG exec deve usar apenas o nome do arquivo base em /config: {name}"
+            )
+        if not os.path.isfile(os.path.join(paths.config_dir, name)):
+            raise ConfigError(
+                f"CFG usa exec {name}, mas o arquivo não foi encontrado em /config"
+            )
 
     if "g_log" not in dvars:
         raise ConfigError("CFG deve definir g_log (ex.: set g_log \"logs/mp-1.log\")")

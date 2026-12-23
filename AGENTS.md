@@ -98,6 +98,7 @@ secrets/                            # opcional, chaves online, fora do Git
 instances/
   <id>/
     config/server.cfg               # :ro em /config
+    config/base_dedicated_<mp|zm>.cfg  # :ro; copiado para /data no início
     data/                           # :rw em /data; persistente e exclusivo
   iw4madmin/                        # opcional, perfil admin, fora do Git
     Configuration/IW4MAdminSettings.json  # gerado por src/iw4madmin_config.py (0600)
@@ -152,6 +153,13 @@ mkdir -p shared/scripts shared/gamesettings shared/mods
 
 - Copie `config-examples/t6mp.cfg` ou `config-examples/t6zm.cfg` para
   `instances/<id>/config/server.cfg` **somente se o CFG ainda não existir**.
+- Copie também o base correspondente
+  (`config-examples/base_dedicated_mp.cfg` ou `base_dedicated_zm.cfg`) para
+  `instances/<id>/config/`. O supervisor copia esse base de `/config` para
+  `/data` a cada início para o `exec base_dedicated_*.cfg` do CFG primário
+  funcionar; o preflight exige o arquivo em `/config` quando referencia o base.
+  O base mantém defaults genéricos ativos e linhas de instância (`g_log`,
+  `rcon_*`, whitelist) comentadas; as linhas essenciais ficam no CFG primário.
 - Ajuste no CFG, no mínimo:
   - `sv_hostname`: nome da instância;
   - `g_log`: caminho relativo único, ex. `logs/<id>.log` (sem `/` inicial,
@@ -437,6 +445,9 @@ docker ps --format 'table {{.Names}}\t{{.Ports}}'
   `instances/<id>/config` e `SERVER_CFG`.
 - **`CFG deve definir g_log` / `g_logSync 2` / `rcon_password`**: ajuste o CFG;
   o preflight só lê o CFG principal.
+- **`CFG usa exec base_dedicated_*.cfg, mas o arquivo não foi encontrado em /config`**:
+  copie o `base_dedicated_*.cfg` correspondente para `instances/<id>/config/`.
+  O supervisor o copia para `/data` antes de iniciar o jogo.
 - **`... é comando, não dvar; remova o "set"`**: use
   `rconWhitelistAdd "IP"` sem `set`.
 - **`NET_PORT=3074` ou fora da faixa**: escolha outra porta entre `1024` e

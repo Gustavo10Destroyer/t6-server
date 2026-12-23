@@ -139,7 +139,9 @@ preparação do WSL2/Docker e o firewall do Windows estão no
 mkdir -p instances/mp-1/config instances/mp-1/data \
          instances/zm-1/config instances/zm-1/data shared
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
+cp config-examples/base_dedicated_mp.cfg instances/mp-1/config/
 cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
+cp config-examples/base_dedicated_zm.cfg instances/zm-1/config/
 
 # 2. Copie somente os arquivos necessários do BO2 em ./game (somente leitura).
 #    Ex.: python3 scripts/deploy_game.py /caminho/do/bo2
@@ -286,7 +288,7 @@ ainda aguarda o Wine encerrar após o período de graça.
 | Caminho no container | Tipo | Conteúdo |
 |---|---|---|
 | `/game` | bind `:ro` compartilhado | Subconjunto mínimo do BO2 gerado por `scripts/deploy_game.py`: `binkw32.dll`, `localization_mp/zm.txt` e fastfiles MP/ZM de `zone/all` e `zone/english` (sem `.ipak`, campanha, áudio ou vídeo). Validado pelo preflight. |
-| `/config` | bind `:ro` por instância | CFG individual (`/config/<SERVER_CFG>`). Nunca é escrito pelo container. |
+| `/config` | bind `:ro` por instância | CFG individual (`/config/<SERVER_CFG>`) e, opcionalmente, o `base_dedicated_mp.cfg`/`base_dedicated_zm.cfg` usado por `exec`. Nunca é escrito pelo container; o base é copiado para `/data` no início. |
 | `/data` | bind ou named volume gravável | Storage persistente da instância: logs do jogo, scripts, `gamesettings`, `recipes`, `mods`, `players`, demos etc. O jogo enxerga como `storage/t6`. |
 | `/shared` | bind `:ro` opcional | `scripts/`, `gamesettings/` e `mods/<nome>/` compartilhados entre instâncias. |
 | `/run/t6` | efêmero (camada do container) | `status.json`, `runtime.json` (0600) e `wineprefix/` (~1,7 GB). `/run/t6` é `0700` de `t6`. |
@@ -315,9 +317,21 @@ ainda aguarda o Wine encerrar após o período de graça.
 ## Configuração da instância (CFG)
 
 Copie `config-examples/t6mp.cfg` ou `config-examples/t6zm.cfg` para
-`instances/<instância>/config/server.cfg` e ajuste. O preflight lê o CFG
-principal (aceita `set`, `seta`, `setu`, `sets` e também `dvar valor`, comentários
-`//` fora de aspas e aspas duplas) e exige:
+`instances/<instância>/config/server.cfg` e o base correspondente
+(`config-examples/base_dedicated_mp.cfg` ou `base_dedicated_zm.cfg`) para o mesmo
+`config/`, depois ajuste o `server.cfg`.
+
+Os templates primários começam com `exec base_dedicated_mp.cfg` ou
+`exec base_dedicated_zm.cfg`. O base fornece defaults genéricos ativos
+(gameplay/Plutonium); as linhas de instância (`g_log`, `rcon_password`,
+`rconWhitelistAdd` etc.) ficam comentadas nele e ativas no CFG primário. O
+supervisor copia os bases presentes em `/config` para `/data` a cada início
+(`/data/base_dedicated_*.cfg`), que é onde o `exec` relativo do jogo resolve; o
+preflight exige o arquivo base em `/config` quando o CFG o referencia por `exec`
+e continua validando os dvars obrigatórios apenas no CFG principal.
+
+O preflight lê o CFG principal (aceita `set`, `seta`, `setu`, `sets` e também
+`dvar valor`, comentários `//` fora de aspas e aspas duplas) e exige:
 
 - `g_log "..."` não vazio: caminho **relativo** à base de logs
   (`/data/main/` sem `FS_GAME` ou `/data/<FS_GAME>/` com `FS_GAME`). Use um nome
@@ -342,7 +356,11 @@ de logs por symlink. O diretório pai do log e a base são criados pelo entrypoi
 O CFG ativo é exposto ao jogo como `/data/.t6-runtime/active.cfg`, um symlink
 atômico para `/config/<SERVER_CFG>` (recriado a cada início). O CFG completo
 (rotação de mapas, gametype, `sv_maprotation`, etc.) é carregado pelo jogo via
-`+exec .t6-runtime/active.cfg`.
+`+exec .t6-runtime/active.cfg`. O `exec base_dedicated_*.cfg` presente no CFG
+primário é resolvido relativo ao storage `/data`, por isso o base é copiado de
+`/config` para `/data` antes de iniciar o jogo; edite o base em
+`instances/<id>/config/` (a cópia em `/data/base_dedicated_*.cfg` é recriada a
+cada início).
 
 Exemplo (trecho relevante):
 
@@ -381,7 +399,9 @@ etc.) usam o baseline do `T6ServerConfigs`:
 
 > **Limitação do preflight:** `g_log`, `g_logSync` e `rcon_password` são lidos
 > apenas do CFG principal. Valores definidos depois por `exec`/`execgts` de
-> outros arquivos ou por comandos RCON não são analisados.
+> outros arquivos ou por comandos RCON não são analisados. Por isso as linhas
+> essenciais ficam ativas no CFG primário e apenas comentadas no
+> `base_dedicated_*.cfg`.
 
 ## Recursos compartilhados e FS_GAME
 

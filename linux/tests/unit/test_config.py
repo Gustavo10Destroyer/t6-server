@@ -9,6 +9,7 @@ from config import (
     Paths,
     load_runtime_config,
     parse_cfg_dvars,
+    parse_cfg_execs,
     parse_lan_mode,
     parse_net_port,
     parse_timeout,
@@ -45,6 +46,15 @@ class CfgParserTests(unittest.TestCase):
 
     def test_unrelated_lines_ignored(self):
         self.assertEqual(parse_cfg_dvars("set sv_hostname \"x\"\n//g_log \"nope\"\n"), {})
+
+    def test_exec_parser_ignores_comments_and_execgts(self):
+        text = (
+            "// exec base_dedicated_mp.cfg\n"
+            'exec "base_dedicated_zm.cfg" // inline\n'
+            "execgts tdm.cfg\n"
+            "set sv_maprotation \"execgts tdm.cfg map mp_turbine\"\n"
+        )
+        self.assertEqual(parse_cfg_execs(text), ["base_dedicated_zm.cfg"])
 
 
 class LogPathValidationTests(unittest.TestCase):
@@ -291,6 +301,26 @@ class LoadRuntimeConfigTests(unittest.TestCase):
         write_file(self.root / "config" / "server.cfg", ok)
         runtime = load_runtime_config(self.env, self.paths)
         self.assertEqual(runtime.rcon_password, "x")
+
+    def test_exec_base_cfg_must_exist_in_config(self):
+        cfg_with_exec = VALID_CFG + "exec base_dedicated_mp.cfg\n"
+        write_file(self.root / "config" / "server.cfg", cfg_with_exec)
+        with self.assertRaises(ConfigError) as ctx:
+            load_runtime_config(self.env, self.paths)
+        self.assertIn("base_dedicated_mp.cfg", str(ctx.exception))
+
+        write_file(self.root / "config" / "base_dedicated_mp.cfg", "sv_voice 1\n")
+        runtime = load_runtime_config(self.env, self.paths)
+        self.assertEqual(runtime.server_cfg, "server.cfg")
+
+        for bad in ("sub/base_dedicated_mp.cfg", "../base_dedicated_mp.cfg"):
+            with self.subTest(bad=bad):
+                write_file(
+                    self.root / "config" / "server.cfg",
+                    VALID_CFG + f"exec {bad}\n",
+                )
+                with self.assertRaises(ConfigError):
+                    load_runtime_config(self.env, self.paths)
 
     def test_online_requires_key_even_if_other_dvars_valid(self):
         env = dict(self.env)
