@@ -61,6 +61,10 @@ class PrepareTests(unittest.TestCase):
             ("zone", "plutonium_mp.ff"),
             ("gamesettings", "tdm.cfg"),
             ("recipes", "mp", "TDM_default.dsr"),
+            ("scripts", "_integration_base.gsc"),
+            ("scripts", "_integration_shared.gsc"),
+            ("scripts", "_integration_t6.gsc"),
+            ("scripts", "zm", "_integration_t6zm_helper.gsc"),
         ):
             link = data.joinpath(*rel)
             self.assertTrue(link.is_symlink(), rel)

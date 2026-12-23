@@ -15,6 +15,9 @@ ARG PLUTONIUM_UPDATER_VERSION=v0.4.5
 ARG PLUTONIUM_UPDATER_SHA256=7c956d404c0628f7cbaadad476a9f20c8237efc0dde48ec2487456d8ca6e9cf4
 ARG T6SERVERCONFIGS_COMMIT=6d3b313acab5b5e21d61277bd1d2f3b234dc4918
 ARG T6SERVERCONFIGS_SHA256=fbdfe587c85d6820c36d982f52ecb96e24944d6062aa0d5b57b5b38bf5d82061
+# GameInterface GSC do IW4M-Admin (mesma tag da imagem do perfil admin).
+ARG IW4M_ADMIN_VERSION=2026.11.23.2
+ARG IW4M_ADMIN_SHA256=cd5c78f2f508dad6c6dcc19fc8785e4e06b9437b5ef7baf27ed13eefc4bf9c11
 # t6-gsc-utils: plugin GSC carregado pelo Plutonium de plugins/ (release v3.1.1).
 ARG T6_GSC_UTILS_VERSION=v3.1.1
 ARG T6_GSC_UTILS_SHA256=3b1447de429e36f0d3acb289d3c85223a5851a84828daf6cdaf980d11c43f432
@@ -77,6 +80,25 @@ RUN curl -fsSL \
  && revision="$(sed -n 's/.*"revision":\([0-9][0-9]*\).*/\1/p' /opt/plutonium/cdn_info.json | head -n1)" \
  && test -n "$revision" \
  && printf '%s\n' "$revision" > /opt/plutonium/REVISION \
+ && curl -fsSL \
+      "https://github.com/RaidMax/IW4M-Admin/archive/refs/tags/${IW4M_ADMIN_VERSION}.tar.gz" \
+      -o iw4madmin.tar.gz \
+ && echo "${IW4M_ADMIN_SHA256}  iw4madmin.tar.gz" | sha256sum -c - \
+ && mkdir iw4madmin \
+ && tar -xzf iw4madmin.tar.gz -C iw4madmin --strip-components=1 \
+ && gi="iw4madmin/GameFiles/GameInterface" \
+ && mkdir -p /opt/plutonium/storage/t6.dist/scripts/zm \
+ && cp "$gi/_integration_base.gsc" \
+       "$gi/_integration_shared.gsc" \
+       "$gi/_integration_t6.gsc" \
+       /opt/plutonium/storage/t6.dist/scripts/ \
+ && cp "$gi/_integration_t6zm_helper.gsc" \
+       /opt/plutonium/storage/t6.dist/scripts/zm/ \
+ && test -s /opt/plutonium/storage/t6.dist/scripts/_integration_base.gsc \
+ && test -s /opt/plutonium/storage/t6.dist/scripts/_integration_shared.gsc \
+ && test -s /opt/plutonium/storage/t6.dist/scripts/_integration_t6.gsc \
+ && test -s /opt/plutonium/storage/t6.dist/scripts/zm/_integration_t6zm_helper.gsc \
+ && rm -rf iw4madmin iw4madmin.tar.gz \
  && curl -fsSL \
       "https://github.com/alicealys/t6-gsc-utils/releases/download/${T6_GSC_UTILS_VERSION}/t6-gsc-utils.dll" \
       -o t6-gsc-utils.dll \

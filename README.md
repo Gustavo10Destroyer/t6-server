@@ -629,8 +629,10 @@ curl -fsS http://127.0.0.1:1624/api/information/stats >/dev/null && echo WEBFRON
 O script gera `instances/iw4madmin/Configuration/IW4MAdminSettings.json` (0600)
 preservando ajustes existentes e mantendo `Servers` sincronizado com o Compose.
 O serviço `iw4madmin-db-init` inicializa o SQLite com a imagem `2026.2.4.1`
-antes do admin `2026.11.23.2`, contornando o bug `_ServerId` de banco novo. Para
-parar apenas o admin: `docker compose stop iw4madmin`. Detalhes em
+antes do admin `2026.11.23.2`, contornando o bug `_ServerId` de banco novo. A
+imagem também traz os GSC da GameInterface no baseline; os CFGs de exemplo
+ativam com `set sv_iw4madmin_integration_enabled 1` (use `0` se não usar o
+admin). Para parar apenas o admin: `docker compose stop iw4madmin`. Detalhes em
 [linux/docs/iw4madmin.md](linux/docs/iw4madmin.md).
 
 ## Documentação

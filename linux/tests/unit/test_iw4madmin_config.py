@@ -350,5 +350,16 @@ class LoadComposeTests(unittest.TestCase):
         self.assertIn("JSON inválido", str(ctx.exception))
 
 
+class ExampleConfigTests(unittest.TestCase):
+    def test_examples_enable_game_interface_by_default(self):
+        examples = Path(__file__).resolve().parents[2] / "config-examples"
+        for name in ("t6mp.cfg", "t6zm.cfg"):
+            lines = [
+                line.strip()
+                for line in (examples / name).read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertIn("set sv_iw4madmin_integration_enabled 1", lines, name)
+
+
 if __name__ == "__main__":
     unittest.main()

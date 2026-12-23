@@ -56,6 +56,10 @@ def make_baseline(dist: Path) -> None:
     write_file(dist / "zone" / "plutonium_mp.ff", "ff")
     write_file(dist / "gamesettings" / "tdm.cfg", "set scr_tdm_scorelimit 7500\n")
     write_file(dist / "recipes" / "mp" / "TDM_default.dsr", "//dsr\n")
+    write_file(dist / "scripts" / "_integration_base.gsc", "//base\n")
+    write_file(dist / "scripts" / "_integration_shared.gsc", "//shared\n")
+    write_file(dist / "scripts" / "_integration_t6.gsc", "//t6\n")
+    write_file(dist / "scripts" / "zm" / "_integration_t6zm_helper.gsc", "//zm\n")
 
 
 def make_game_dir(game: Path) -> None:

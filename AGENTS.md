@@ -174,6 +174,9 @@ mkdir -p shared/scripts shared/gamesettings shared/mods
     (IP fixo do `iw4madmin`); se mudar o IP do admin, ajuste nos CFGs;
   - `sv_maprotation` válido para o modo (MP: `execgts tdm.cfg map mp_turbine`;
     ZM: `execgts zm_classic_transit.cfg map zm_transit`).
+- Os CFGs de exemplo ativam a GameInterface do IW4M-Admin com
+  `set sv_iw4madmin_integration_enabled 1`; os GSC `_integration_*.gsc` já estão
+  no baseline da imagem. Se a instância não usar IW4M-Admin, use `0`.
 - O preflight rejeita `set rconWhitelistAdd ...`; `rconWhitelistAdd` é comando.
 - Com `FS_GAME=mods/<nome>`, a base de logs muda de `/data/main/` para
   `/data/mods/<nome>/`; o `g_log` continua relativo (ex.: `logs/<id>.log`).
@@ -303,6 +306,8 @@ secrets:
   cegas: reutilize-a se compatível ou escolha outra rede e ajuste os
   `rconWhitelistAdd` dos CFGs.
 
+- Os GSC da GameInterface já vêm no baseline da imagem e são linkados em
+  `/data/scripts`; não copie `_integration_*.gsc` para as instâncias.
 - Se o pedido incluir IW4M-Admin, adicione ao Compose local os serviços
   `iw4madmin-db-init` e `iw4madmin` copiados de `docker-compose.example.yml`
   (perfil `admin`, imagens pinadas por digest), com IP fixo do admin

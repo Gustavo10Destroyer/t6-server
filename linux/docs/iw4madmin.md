@@ -2,7 +2,9 @@
 
 O [IW4M-Admin](https://github.com/RaidMax/IW4M-Admin) é um serviço **externo** a
 esta imagem. O servidor Plutonium T6 funciona normalmente sem ele; o admin
-apenas consome o log do jogo e envia comandos RCON.
+apenas consome o log do jogo e envia comandos RCON. Os GSC da GameInterface
+vêm no baseline da imagem, mas só ficam ativos com
+`sv_iw4madmin_integration_enabled 1` (os CFGs de exemplo já usam `1`).
 
 > **Estado da validação (2026-12-20):** integração testada com uma instância real
 > do IW4M-Admin `2026.11.23.2` em Linux, em ambiente descartável: admin nativo
@@ -161,6 +163,10 @@ set rcon_password "UMA-SENHA-FORTE-E-UNICA"
 set rcon_localhost_bypass 0
 rconWhitelistAdd "127.0.0.1"
 rconWhitelistAdd "IP_DE_ORIGEM_DO_ADMIN"
+
+// GameInterface (scripts _integration_*.gsc no baseline da imagem).
+// Use 0 se você não usa o IW4M-Admin.
+set sv_iw4madmin_integration_enabled 1
 ```
 
 - `g_logSync 2` é exigido pelo preflight desta imagem e garante que cada linha
@@ -188,6 +194,35 @@ rconWhitelistAdd "IP_DE_ORIGEM_DO_ADMIN"
 
   Se a conexão não estiver na whitelist, o jogo não responde (o cliente RCON do
   admin fica em timeout).
+
+## GameInterface no baseline
+
+Os quatro GSC necessários para o jogo T6 são baixados no build da imagem da tag
+`2026.11.23.2` do IW4M-Admin (SHA256 fixado no `Dockerfile`, `IW4M_ADMIN_VERSION`
+e `IW4M_ADMIN_SHA256`) e ficam no baseline somente leitura:
+
+- `scripts/_integration_base.gsc`
+- `scripts/_integration_shared.gsc`
+- `scripts/_integration_t6.gsc`
+- `scripts/zm/_integration_t6zm_helper.gsc`
+
+O `prepare.py` cria os symlinks em `/data/scripts` como faz com o restante do
+baseline; não é preciso copiar esses arquivos manualmente para
+`instances/<id>/data` nem pelo deploy do admin. Eles usam o bus RCON padrão
+(`sv_iw4madmin_in`/`sv_iw4madmin_out`); o arquivo opcional
+`_integration_t6_file_bus.gsc` não é incluído.
+
+Com `set sv_iw4madmin_integration_enabled 1` no CFG da instância, o admin pode
+enviar `Alert` (aviso no HUD) e comandos GSC como `GiveWeapon`, `TakeWeapons`,
+`SwitchTeams`, `Goto`, `PlayerToMe`, `Kill`, `SetSpectator`, `Hide` e
+`LockControls` (dependendo do comando habilitado no admin; `NoClip` não é
+suportado no T6). Avisos comuns já aparecem no chat via `say`/RCON mesmo sem
+GameInterface. Se o IW4M-Admin não for usado na instância, desligue com
+`set sv_iw4madmin_integration_enabled 0` para não manter o bus ativo.
+
+A tag dos GSC deve acompanhar a imagem usada pelo serviço `iw4madmin` no
+Compose; ao trocar uma, atualize também a outra para evitar incompatibilidade
+de protocolo.
 
 ## Configuração do IW4M-Admin
 

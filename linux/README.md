@@ -83,10 +83,11 @@ credenciais, storage persistente e log exclusivos.
   início do boot. Detalhes em
   [Plugin t6-gsc-utils](#plugin-t6-gsc-utils).
 - O baseline do storage (`/opt/plutonium/storage/t6.dist`, somente leitura)
-  contém os arquivos do Plutonium T6 e os arquivos extraídos do
-  `T6ServerConfigs` (30 `gamesettings/*.cfg` + 14 `recipes/mp/*.dsr`),
-  totalizando 70 arquivos. O storage efetivo do jogo,
-  `/opt/plutonium/storage/t6`, é um symlink para `/data`.
+  contém os arquivos do Plutonium T6, os arquivos extraídos do
+  `T6ServerConfigs` (30 `gamesettings/*.cfg` + 14 `recipes/mp/*.dsr`) e os GSC
+  da GameInterface do IW4M-Admin (`scripts/_integration_*.gsc` e
+  `scripts/zm/_integration_t6zm_helper.gsc`), totalizando 74 arquivos. O storage
+  efetivo do jogo, `/opt/plutonium/storage/t6`, é um symlink para `/data`.
 - `prepare.py` cria em `/data` symlinks individuais para os arquivos do baseline
   que ainda não existem, além dos symlinks de CFG ativa, heartbeat GSC e
   recursos compartilhados. Arquivos criados pelo usuário nunca são sobrescritos.
@@ -582,6 +583,15 @@ inicializa o SQLite com a imagem antiga `2026.2.4.1` (contorno do bug
 `_ServerId`) antes de o admin `2026.11.23.2` iniciar. O webfront é publicado em
 `127.0.0.1:1624` por padrão. Para parar apenas o admin:
 `docker compose stop iw4madmin`.
+
+Os GSC da GameInterface já vêm no baseline da imagem (fixados na tag
+`2026.11.23.2` e verificados por SHA256 no `Dockerfile`) e são linkados em
+`/data/scripts` pelo `prepare.py` — não é necessário copiá-los pelo admin. O
+bus padrão é RCON; os CFGs de exemplo ativam com
+`set sv_iw4madmin_integration_enabled 1`. Se você não usa o IW4M-Admin, pode
+desligar com `0`. Ao atualizar a imagem do admin, atualize também
+`IW4M_ADMIN_VERSION`/`IW4M_ADMIN_SHA256` no `Dockerfile` para manter o protocolo
+dos scripts compatível.
 
 Para usar um admin externo, aponte `ManualLogPath` para o log montado `:ro`,
 configure o parser e a mesma senha RCON do CFG, e adicione o IP de origem do
