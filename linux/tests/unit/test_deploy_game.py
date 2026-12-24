@@ -215,6 +215,17 @@ class DeployTests(unittest.TestCase):
             self.assertTrue((dest / "binkw32.dll").is_file())
             self.assertEqual(list(dest.parent.glob(".game-*.backup-*")), [])
 
+    def test_accepts_and_preserves_gitkeep_in_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = make_source(tmp)
+            dest = Path(tmp) / "game"
+            write_file(dest / ".gitkeep", "")
+            result = deploy_game.deploy_game(source, dest, log=lambda _: None)
+            self.assertEqual(result.files, len(EXPECTED_FILES))
+            self.assertTrue((dest / ".gitkeep").is_file())
+            self.assertTrue((dest / "binkw32.dll").is_file())
+            self.assertEqual(list(dest.parent.glob(".game-*.backup-*")), [])
+
     def test_dry_run_does_not_write_destination(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = make_source(tmp)

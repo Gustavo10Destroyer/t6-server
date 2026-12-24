@@ -258,6 +258,8 @@ def link_shared(shared_dir: str, data_dir: str, log=_default_log) -> dict:
             dirs.sort()
             files.sort()
             for name in files:
+                if name == ".gitkeep":
+                    continue
                 src = os.path.join(root, name)
                 rel = os.path.relpath(src, scripts_dir)
                 if rel == HEARTBEAT_NAME:
@@ -283,6 +285,8 @@ def link_shared(shared_dir: str, data_dir: str, log=_default_log) -> dict:
             dirs.sort()
             files.sort()
             for name in files:
+                if name == ".gitkeep":
+                    continue
                 src = os.path.join(root, name)
                 rel = os.path.relpath(src, gamesettings_dir)
                 dest = os.path.join(data_dir, "gamesettings", rel)
@@ -323,6 +327,8 @@ def link_shared(shared_dir: str, data_dir: str, log=_default_log) -> dict:
                 dirs.sort()
                 files.sort()
                 for filename in files:
+                    if filename == ".gitkeep":
+                        continue
                     src_file = os.path.join(root, filename)
                     rel = os.path.relpath(src_file, src)
                     dest = os.path.join(dest_root, rel)

@@ -25,6 +25,7 @@ CAMPAIGN_MARKERS = ("_rts_", "_tut_", "_cmp_")
 MODE_TOKEN_RE = re.compile(r"(?:^|_)(?:mp|zm)(?:_|$)")
 WINDOWS_PATH_RE = re.compile(r"^[A-Za-z]:[\\/]")
 WINDOWS_MOUNT_RE = re.compile(r"^/mnt/[A-Za-z](?:/|$)")
+PLACEHOLDER_NAMES = {".gitkeep"}
 
 
 class DeployError(RuntimeError):
@@ -187,24 +188,31 @@ def _finalize_permissions(root: Path) -> None:
             os.chmod(os.path.join(current, name), 0o644)
 
 
+def _is_placeholder(path: Path) -> bool:
+    return path.name in PLACEHOLDER_NAMES and path.is_file() and not path.is_symlink()
+
+
+def _has_real_entries(directory: Path) -> bool:
+    return any(not _is_placeholder(entry) for entry in directory.iterdir())
+
+
 def _replace_destination(staging: Path, dest: Path, force: bool) -> None:
     backup: Path | None = None
     if dest.exists():
         if dest.is_symlink() or not dest.is_dir():
             raise DeployError(f"diretório de destino inválido: {dest}")
-        if any(dest.iterdir()):
-            if not force:
-                raise DeployError(
-                    f"diretório de destino já existe e não está vazio: {dest}; "
-                    "use --force para substituir"
-                )
-            backup = dest.with_name(f".{dest.name}.backup-{os.getpid()}")
-            if backup.exists():
-                if backup.is_dir() and not backup.is_symlink():
-                    shutil.rmtree(backup)
-                else:
-                    backup.unlink()
-            os.replace(dest, backup)
+        if _has_real_entries(dest) and not force:
+            raise DeployError(
+                f"diretório de destino já existe e não está vazio: {dest}; "
+                "use --force para substituir"
+            )
+        backup = dest.with_name(f".{dest.name}.backup-{os.getpid()}")
+        if backup.exists():
+            if backup.is_dir() and not backup.is_symlink():
+                shutil.rmtree(backup)
+            else:
+                backup.unlink()
+        os.replace(dest, backup)
     try:
         os.replace(staging, dest)
     except OSError:
@@ -243,7 +251,12 @@ def deploy_game(
     if dest.exists() and (dest.is_symlink() or not dest.is_dir()):
         raise DeployError(f"diretório de destino inválido: {dest}")
 
-    dest_existing = dest.exists() and any(dest.iterdir())
+    dest_existing = dest.exists() and _has_real_entries(dest)
+    placeholders = (
+        [entry for entry in dest.iterdir() if _is_placeholder(entry)]
+        if dest.exists()
+        else []
+    )
     if not dry_run:
         if dest_existing and not force:
             raise DeployError(
@@ -259,6 +272,8 @@ def deploy_game(
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(item.src, target)
                 log(f"  {item.rel.as_posix()} ({format_bytes(item.size)})")
+            for placeholder in placeholders:
+                shutil.copy2(placeholder, staging / placeholder.name)
             _finalize_permissions(staging)
             _replace_destination(staging, dest, force)
             staging = None

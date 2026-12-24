@@ -10,17 +10,27 @@ venv/
 .coverage
 htmlcov/
 
-# Segredos e configuração local
+# Configuração local
 .env
 .env.local
 *.key
-secrets/
 
-# Runtime das instâncias
-instances/
-demos/
-game/
-shared/
+# Runtime local (somente os placeholders da estrutura de exemplo são versionados)
+linux/instances/**
+!linux/instances/**/
+!linux/instances/**/.gitkeep
+linux/demos/**
+!linux/demos/**/
+!linux/demos/**/.gitkeep
+linux/game/**
+!linux/game/**/
+!linux/game/**/.gitkeep
+linux/shared/**
+!linux/shared/**/
+!linux/shared/**/.gitkeep
+linux/secrets/**
+!linux/secrets/**/
+!linux/secrets/**/.gitkeep
 .tmp/
 *.log
 

@@ -152,10 +152,13 @@ class PrepareTests(unittest.TestCase):
         shared = Path(self.paths.shared_dir)
         data = Path(self.paths.data_dir)
         write_file(shared / "scripts" / "shared.gsc", "//shared")
+        write_file(shared / "scripts" / ".gitkeep", "")
         write_file(shared / "scripts" / "sub" / "helper.gsc", "//helper")
         write_file(shared / "scripts" / "t6_watchdog_heartbeat.gsc", "//reservado")
         write_file(shared / "gamesettings" / "custom.cfg", "//cfg")
+        write_file(shared / "gamesettings" / ".gitkeep", "")
         write_file(shared / "mods" / "sharedmod" / "scripts" / "m.gsc", "//mod")
+        write_file(shared / "mods" / "sharedmod" / "scripts" / ".gitkeep", "")
         write_file(shared / "mods" / "sharedmod" / "zone" / "extra.ff", "ff")
         write_file(shared / "mods" / "arquivo_solto.txt", "ignorado")
         existing = write_file(data / "scripts" / "shared.gsc", "//meu")
@@ -165,6 +168,9 @@ class PrepareTests(unittest.TestCase):
 
         self.assertEqual(existing.read_text(), "//meu")
         self.assertFalse((data / "scripts" / "shared.gsc").is_symlink())
+        self.assertFalse((data / "scripts" / ".gitkeep").exists())
+        self.assertFalse((data / "gamesettings" / ".gitkeep").exists())
+        self.assertFalse((data / "mods" / "sharedmod" / "scripts" / ".gitkeep").exists())
         self.assertEqual((data / "scripts" / "sub" / "helper.gsc").resolve(), (shared / "scripts" / "sub" / "helper.gsc").resolve())
         self.assertTrue((data / "scripts" / "sub" / "helper.gsc").is_symlink())
         # heartbeat reservado aponta para a imagem, não para shared
