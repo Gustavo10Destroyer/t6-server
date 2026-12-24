@@ -163,7 +163,8 @@ COPY src/entrypoint.sh /opt/t6/entrypoint.sh
 COPY src/healthcheck.py /opt/t6/healthcheck.py
 COPY src/heartbeat.gsc /opt/t6/heartbeat.gsc
 COPY src/t6-supervisor/ /opt/t6/t6-supervisor/
-RUN chmod 0755 /opt/t6/entrypoint.sh /opt/t6/healthcheck.py \
+COPY scripts/prune_demos.py /opt/t6/prune_demos.py
+RUN chmod 0755 /opt/t6/entrypoint.sh /opt/t6/healthcheck.py /opt/t6/prune_demos.py \
  && chmod 0644 /opt/t6/heartbeat.gsc /opt/t6/t6-supervisor/*.py
 
 ENV WINEPREFIX=/run/t6/wineprefix \

@@ -60,6 +60,7 @@ veja `docker compose logs --tail=50 <serviço>`).
 | `não foi possível criar diretório ... (uid=1000 gid=1000)` | `/data` (bind no host) não é gravável pelo uid/gid 1000. Rode `sudo chown -R 1000:1000 instances/<inst>/data` ou use named volume. |
 | `diretório do log sem permissão de escrita` | O diretório pai do `g_log` em `/data` pertence a outro uid ou é somente leitura. Corrija a posse ou remova o diretório conflitante. |
 | `diretório do log escapa de /data via symlink` | Um symlink dentro de `/data` aponta para fora de `/data` no caminho do log. Remova-o e deixe o entrypoint criar o diretório real. |
+| `diretório de demos sem permissão de escrita` / `diretório de demos escapa de /data via symlink` | O bind `./demos/<id>:/data/demos` não existe, foi criado como `root`, está `:ro` ou escapa por symlink. Crie `demos/<id>` no ext4 do WSL, rode `sudo chown -R 1000:1000 demos` e use o bind gravável (o jogo precisa escrever as demos; não use `:ro`). |
 | `WINEPREFIX ...` / `wineboot -i falhou` / `wineboot não encontrado` | `/run/t6` sem escrita para `t6`, prefixo corrompido ou Wine ausente. Recrie o container (o prefixo é efêmero) e verifique `wine --version` na imagem. |
 | `wine não encontrado no PATH` / `wineserver não encontrado` | Imagem sem Wine instalado corretamente (veja build). |
 
@@ -75,7 +76,7 @@ O container roda como `t6` (uid/gid `1000`). Em bind mounts no host Linux (ou
 no ext4 do WSL2), o dono no host deve ser `1000:1000`:
 
 ```bash
-sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data
+sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data demos
 ```
 
 Não use `chmod 777` como solução permanente. Para `/game`, `/config` e `/shared`
@@ -309,9 +310,17 @@ PY
   inundar os logs do Docker. Ainda assim, limite no daemon ou no serviço
   (`logging.options.max-size` e `max-file`). Não confunda com o game log.
 - **Disco:** cada container usa ~1,7 GB em `/run/t6` (prefixo Wine efêmero) mais
-  o tamanho da imagem; `/data` guarda logs, demos, `players/`, mods etc. Verifique
-  com `docker system df` e `du -sh instances/*/data`. Se `/data` encher, o jogo
-  pode falhar ao gravar logs/heartbeat e o watchdog marcar `heartbeat_timeout`.
+  o tamanho da imagem; `/data` guarda logs, `players/`, mods etc. As demos ficam
+  no bind externo `demos/<id>` (veja `du -sh instances/*/data demos/*`). Se
+  `/data` encher, o jogo pode falhar ao gravar logs/heartbeat e o watchdog
+  marcar `heartbeat_timeout`; se `demos/` encher, confira `docker logs
+  t6-demos-prune` e rode `python3 scripts/prune_demos.py --root demos --days 14
+  --dry-run --verbose`.
+- **Limpeza de demos:** o serviço `demos-prune` remove `.demo`/`.data`/`.json`
+  quando o mtime mais novo do conjunto tem mais de `DEMO_RETENTION_DAYS` (14 por
+  padrão), a cada `DEMO_PRUNE_INTERVAL_SECONDS` (24 h por padrão). Um arquivo
+  pode ficar mais tempo se outro membro do mesmo conjunto (ex.: `.json`) tiver
+  sido atualizado recentemente.
 - **Rotação do game log:** use `copytruncate` (ver README e
   `docs/iw4madmin.md`).
 

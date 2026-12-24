@@ -6,8 +6,10 @@
 #   ./shared/                              recursos compartilhados opcionais (:ro)
 #   ./instances/mp-1/config/server.cfg     CFG individual (:ro)
 #   ./instances/mp-1/data/                 storage persistente gravável
+#   ./demos/mp-1/                          demos externas gravável pelo uid 1000
 #   ./instances/zm-1/config/server.cfg
 #   ./instances/zm-1/data/
+#   ./demos/zm-1/                          demos externas gravável pelo uid 1000
 #
 # Permissões: o container roda como uid/gid 1000 (usuário t6). Em bind mounts
 # no host Linux (ou no ext4 do WSL2), garanta
@@ -96,6 +98,11 @@ services:
       - ./game:/game:ro
       - ./instances/mp-1/config:/config:ro
       - ./instances/mp-1/data:/data
+      - type: bind
+        source: ./demos/mp-1
+        target: /data/demos
+        bind:
+          create_host_path: false
       - ./shared:/shared:ro
 
   t6zm:
@@ -130,7 +137,43 @@ services:
       - ./game:/game:ro
       - ./instances/zm-1/config:/config:ro
       - ./instances/zm-1/data:/data
+      - type: bind
+        source: ./demos/zm-1
+        target: /data/demos
+        bind:
+          create_host_path: false
       - ./shared:/shared:ro
+
+  # Limpeza automática das demos externas (padrão: retenção de 14 dias).
+  # Remove .demo/.data/.json com mtime mais antigo que o período; roda uma vez
+  # ao iniciar e depois a cada DEMO_PRUNE_INTERVAL_SECONDS (padrão 24h).
+  demos-prune:
+    image: t6-server:latest
+    container_name: t6-demos-prune
+    restart: unless-stopped
+    stop_grace_period: 15s
+    network_mode: none
+    healthcheck:
+      disable: true
+    entrypoint: ["python3", "-u", "/opt/t6/prune_demos.py"]
+    command:
+      - "--root"
+      - "/demos"
+      - "--days"
+      - "${DEMO_RETENTION_DAYS:-14}"
+      - "--interval"
+      - "${DEMO_PRUNE_INTERVAL_SECONDS:-86400}"
+    volumes:
+      - type: bind
+        source: ./demos
+        target: /demos
+        bind:
+          create_host_path: false
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # Inicializador opcional do banco do IW4M-Admin. A imagem antiga (2026.2.4.1)
   # cria o schema SQLite; a imagem nova (2026.11.23.2) falha em banco novo por

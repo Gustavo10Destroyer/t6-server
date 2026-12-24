@@ -62,7 +62,7 @@ t6-server/
     ├── docker-compose.example.yml
     ├── config-examples/
     ├── src/
-    ├── scripts/       # deploy do jogo e init do SQLite do IW4M-Admin
+    ├── scripts/       # deploy do jogo, init do SQLite do IW4M-Admin e limpeza de demos
     ├── docs/
     ├── tests/
     ├── README.md      # referência detalhada
@@ -74,8 +74,9 @@ Todos os comandos deste guia são executados dentro de `linux/`.
 ## Estrutura de pastas e configuração manual
 
 Este é um exemplo de layout para duas instâncias independentes, **MP** e **ZM**.
-Os diretórios `game/`, `instances/`, `shared/` e `secrets/` ficam fora do Git;
-apenas `config-examples/` e `docker-compose.example.yml` são versionados.
+Os diretórios `game/`, `instances/`, `demos/`, `shared/` e `secrets/` ficam fora
+do Git; apenas `config-examples/`, `docker-compose.example.yml` e os scripts do
+projeto são versionados.
 
 ```text
 t6-server/
@@ -89,6 +90,9 @@ t6-server/
     │   │   ├── all/*.ff
     │   │   └── english/*.ff
     │   └── ...
+    ├── demos/                          # demos externas, graváveis por uid 1000
+    │   ├── mp-1/                       # bind rw em /data/demos do MP
+    │   └── zm-1/                       # bind rw em /data/demos do ZM
     ├── shared/                         # opcional (:ro)
     │   ├── scripts/
     │   ├── gamesettings/
@@ -114,10 +118,13 @@ t6-server/
             └── Database/                             # SQLite persistente
 ```
 
-Você só precisa criar `instances/<id>/config/` e `instances/<id>/data/`; o
-entrypoint cria os subdiretórios e symlinks do baseline dentro de `/data`
-(`scripts/`, `gamesettings/`, `recipes/`, `mods/`, `main/logs/` etc.). O jogo
-enxerga `/data` como `storage/t6`.
+Você só precisa criar `instances/<id>/config/`, `instances/<id>/data/` e
+`demos/<id>/`; o entrypoint cria os subdiretórios e symlinks do baseline dentro
+de `/data` (`scripts/`, `gamesettings/`, `recipes/`, `mods/`, `main/logs/`
+etc.). O jogo enxerga `/data` como `storage/t6`. As demos ficam no bind externo
+`demos/<id>` montado gravável em `/data/demos`; o serviço `demos-prune` do
+exemplo remove demos com mais de 14 dias — detalhes em
+[linux/README.md](linux/README.md#demos-externas-e-retenção).
 
 ### O que cada pasta vira no container
 
@@ -128,6 +135,8 @@ enxerga `/data` como `storage/t6`.
 | `./instances/mp-1/data/` | `/data` | `:rw` | Storage persistente: logs, scripts, gamesettings, recipes, mods etc. |
 | `./instances/zm-1/config/` | `/config` | `:ro` | CFG da instância ZM. |
 | `./instances/zm-1/data/` | `/data` | `:rw` | Storage persistente da instância ZM. |
+| `./demos/mp-1/` | `/data/demos` | `:rw` | Demos gravadas pelo servidor MP, externalizadas no host/WSL. |
+| `./demos/zm-1/` | `/data/demos` | `:rw` | Demos gravadas pelo servidor ZM, externalizadas no host/WSL. |
 | `./shared/` | `/shared` | `:ro` | Scripts/gamesettings/mods compartilhados entre instâncias (opcional). |
 | `./secrets/` | `/run/secrets/` | `:ro` | Chaves do Plutonium via Docker Secrets (somente online). |
 
@@ -148,6 +157,7 @@ cd t6-server/linux
 
 mkdir -p instances/mp-1/config instances/mp-1/data \
          instances/zm-1/config instances/zm-1/data \
+         demos/mp-1 demos/zm-1 \
          shared/scripts shared/gamesettings shared/mods game
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
 cp config-examples/base_dedicated_mp.cfg instances/mp-1/config/
@@ -231,10 +241,10 @@ set sv_maprotation "execgts tdm.cfg map mp_turbine"
 #### 4. Ajuste permissões e recursos opcionais
 
 O container roda como uid/gid `1000`. Em Linux/WSL (ext4), dê escrita ao
-`/data` de cada instância:
+`/data` e às demos externas de cada instância:
 
 ```bash
-sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data
+sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data demos
 ```
 
 `game/`, `config/` e `shared/` só precisam ser legíveis (normalmente
@@ -288,6 +298,11 @@ services:
       - ./game:/game:ro
       - ./instances/mp-1/config:/config:ro
       - ./instances/mp-1/data:/data
+      - type: bind
+        source: ./demos/mp-1
+        target: /data/demos
+        bind:
+          create_host_path: false
       - ./shared:/shared:ro
     networks:
       - t6net
@@ -323,6 +338,7 @@ docker run -d --name t6mp \
   -v "$PWD/game:/game:ro" \
   -v "$PWD/instances/mp-1/config:/config:ro" \
   -v "$PWD/instances/mp-1/data:/data" \
+  -v "$PWD/demos/mp-1:/data/demos" \
   -v "$PWD/shared:/shared:ro" \
   t6-server:latest
 ```
@@ -330,8 +346,13 @@ docker run -d --name t6mp \
 Para subir o ZM manualmente, repita trocando `--name t6zm`,
 `-e T6_MODE=t6zm`, `-e NET_PORT=4977`, as portas para `-p 4977:4977/udp` e
 `-p 3075:3074/udp`, e os volumes para `instances/zm-1/config` e
-`instances/zm-1/data`. Se não usar a rede `t6net` acima, ajuste o
-`rconWhitelistAdd` do CFG para o gateway da rede usada.
+`instances/zm-1/data`, `demos/zm-1:/data/demos`. Se não usar a rede `t6net`
+acima, ajuste o `rconWhitelistAdd` do CFG para o gateway da rede usada.
+
+As demos ficam no host/WSL em `demos/<id>` (fora dos containers); o serviço
+`demos-prune` do Compose de exemplo as limpa a cada 24 h com retenção padrão de
+14 dias. Sem o serviço, rode `python3 scripts/prune_demos.py --root demos
+--days 14` periodicamente. Use `--dry-run --verbose` para conferir sem apagar.
 
 #### 7. Verifique, pare e reinicie
 
@@ -385,7 +406,8 @@ cd t6-server/linux
 
 cp docker-compose.example.yml docker-compose.yml
 mkdir -p instances/mp-1/config instances/mp-1/data \
-         instances/zm-1/config instances/zm-1/data shared game
+         instances/zm-1/config instances/zm-1/data \
+         demos/mp-1 demos/zm-1 shared game
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
 cp config-examples/base_dedicated_mp.cfg instances/mp-1/config/
 cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
@@ -408,10 +430,11 @@ python3 scripts/deploy_game.py /caminho/do/bo2
 - Edite `instances/mp-1/config/server.cfg` e `instances/zm-1/config/server.cfg`:
   troque `rcon_password` (os exemplos usam `ALTERE-ESTA-SENHA-RCON`) e ajuste
   `sv_maprotation` e demais opções.
-- O container roda como uid/gid `1000`; em disco Linux, ajuste o `/data`:
+- O container roda como uid/gid `1000`; em disco Linux, ajuste o `/data` e as
+  demos externas:
 
 ```bash
-sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data
+sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data demos
 ```
 
 - Opcional: coloque scripts, mods ou `gamesettings` compartilhados em `shared/`.
@@ -544,7 +567,8 @@ cd ~/t6-server/linux
 
 cp docker-compose.example.yml docker-compose.yml
 mkdir -p instances/mp-1/config instances/mp-1/data \
-         instances/zm-1/config instances/zm-1/data shared game
+         instances/zm-1/config instances/zm-1/data \
+         demos/mp-1 demos/zm-1 shared game
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
 cp config-examples/base_dedicated_mp.cfg instances/mp-1/config/
 cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
@@ -563,7 +587,7 @@ Edite os CFGs em `instances/*/config/server.cfg` (troque a senha RCON e o
 `sv_maprotation`), ajuste as permissões e suba:
 
 ```bash
-sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data
+sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data demos
 docker compose up -d --build
 docker compose ps
 docker inspect --format '{{.State.Health.Status}}' t6mp t6zm
@@ -576,8 +600,11 @@ No Ubuntu, `explorer.exe .` abre o Explorer na pasta atual. Você também pode
 usar `\\wsl$\Ubuntu\home\<usuario>\t6-server\linux` no Explorer ou no VS Code
 (extensão WSL). Os game logs ficam em
 `instances/mp-1/data/main/logs/t6mp.log` e
-`instances/zm-1/data/main/logs/t6zm.log`. Edite CFGs preferencialmente com
-finais de linha LF; não mova o projeto para `C:\` depois de configurado.
+`instances/zm-1/data/main/logs/t6zm.log`. As demos gravadas ficam em
+`demos/mp-1/` e `demos/zm-1/` (aparecem no Explorer em
+`\\wsl$\Ubuntu-24.04\home\<usuario>\t6-server\linux\demos`). Edite CFGs
+preferencialmente com finais de linha LF; não mova o projeto para `C:\` depois
+de configurado.
 
 ### 5. Firewall do Windows (LAN/online)
 

@@ -250,6 +250,21 @@ class PrepareTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             prepare_mod.ensure_log_path(runtime, self.paths)
 
+    def test_prepare_creates_writable_demos_dir(self):
+        self.run_prepare()
+        demos = Path(self.paths.data_dir) / "demos"
+        self.assertTrue(demos.is_dir())
+        self.assertTrue(any(f"demos={demos}" in line for line in self.logs))
+
+    def test_demos_symlink_escape_rejected(self):
+        outside = self.root / "fora-demos"
+        outside.mkdir()
+        data = Path(self.paths.data_dir)
+        data.mkdir(parents=True, exist_ok=True)
+        os.symlink(outside, data / "demos")
+        with self.assertRaises(ConfigError):
+            prepare_mod.ensure_demos_dir(self.paths)
+
     def test_prepare_wineprefix_runs_once_and_sanitizes_env(self):
         bin_dir = self.root / "bin"
         recorder = self.root / "wineboot-called.txt"

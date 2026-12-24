@@ -18,10 +18,14 @@ secrets/
 
 # Runtime das instâncias
 instances/
+demos/
 game/
 shared/
 .tmp/
 *.log
+
+# Vertente Windows nativa não suportada (use linux/)
+windows/
 
 # Arquivos baixados e binários que não devem ser versionados
 *.tar

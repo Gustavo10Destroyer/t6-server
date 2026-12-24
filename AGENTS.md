@@ -17,14 +17,14 @@ abaixo valem para qualquer agente que receba pedidos como “faça o build”,
   4. `linux/docker-compose.example.yml` e `linux/config-examples/`.
 - Containers Windows nativos, Wine no host e bind mounts de runtime em
   `C:\`/`/mnt/c` **não são suportados**. Em Windows, use WSL2 com containers
-  Linux e mantenha projeto, jogo, `instances/` e `shared/` no filesystem do
-  WSL2 (ext4), por exemplo em `~/t6-server`.
+  Linux e mantenha projeto, jogo, `instances/`, `demos/` e `shared/` no
+  filesystem do WSL2 (ext4), por exemplo em `~/t6-server`.
 
 ## Regras invioláveis
 
 - **Não commite** mudanças, chaves, CFGs de produção, `docker-compose.yml`,
-  `instances/`, `game/`, `shared/` ou `secrets/`. Esses caminhos são ignorados
-  pelo Git; mantenha-os fora do índice.
+  `instances/`, `demos/`, `game/`, `shared/` ou `secrets/`. Esses caminhos são
+  ignorados pelo Git; mantenha-os fora do índice.
 - **Não edite** `Dockerfile`, `docker-compose.example.yml` ou
   `config-examples/*.cfg` para personalizar um deploy de usuário. Crie/edite os
   arquivos locais ignorados (`docker-compose.yml`, `.env`, `instances/...`).
@@ -37,8 +37,9 @@ abaixo valem para qualquer agente que receba pedidos como “faça o build”,
 - **Não baixe** arquivos do jogo. O usuário precisa fornecer uma cópia legal de
   PC do Call of Duty: Black Ops II para `game/`.
 - **Não faça `docker compose down -v`**, `docker volume rm`, `rm -rf` em
-  `instances/`/`game/`/`secrets/` nem remova containers/dados sem pedido
-  explícito do usuário. Para parar, use `docker compose stop`.
+  `instances/`/`demos/`/`game/`/`secrets/` nem remova containers/dados sem
+  pedido explícito do usuário. Para parar, use `docker compose stop`; a limpeza
+  de demos antigas é feita apenas pelo script de retenção.
 - **Não faça push, commit, PR ou alteração de firewall/port forwarding** sem
   pedido explícito. Alterações de firewall podem exigir privilégios e afetam o
   host inteiro.
@@ -103,13 +104,19 @@ instances/
   iw4madmin/                        # opcional, perfil admin, fora do Git
     Configuration/IW4MAdminSettings.json  # gerado por src/iw4madmin_config.py (0600)
     Database/                       # SQLite persistente do admin
+demos/
+  <id>/                             # :rw montado em /data/demos, externo ao Git
 docker-compose.yml                  # local, ignorado pelo Git
 .env                                # opcional, local
 ```
 
 Cada instância tem CFG, `/data`, log e container próprios. Nunca compartilhe
 `data/` entre instâncias. O entrypoint cria os subdiretórios e symlinks do
-baseline dentro de `/data`; não é necessário criá-los manualmente. O
+baseline dentro de `/data`; `demos/<id>` é a exceção externa e precisa existir
+no host com uid/gid 1000 antes do start. As demos são gravadas diretamente em
+`demos/<id>` (montado gravável em `/data/demos`); como o jogo precisa escrever,
+não é possível montar essa origem como `:ro`. O serviço `demos-prune` do exemplo
+remove `.demo`/`.data`/`.json` com mais de 14 dias. O
 `instances/iw4madmin/` só é usado quando o admin é solicitado e também é
 ignorado pelo Git; não versione configs, banco ou logs do admin.
 
@@ -147,7 +154,7 @@ Se faltar algo, pare e informe exatamente o que falta; não tente baixar o jogo.
 Para cada instância `<id>` com modo `<mode>` (`t6mp` ou `t6zm`):
 
 ```bash
-mkdir -p "instances/<id>/config" "instances/<id>/data"
+mkdir -p "instances/<id>/config" "instances/<id>/data" "demos/<id>"
 mkdir -p shared/scripts shared/gamesettings shared/mods
 ```
 
@@ -194,9 +201,13 @@ do CFG, não a senha.
 - O container roda com uid/gid `1000`. Em bind mounts no ext4:
 
 ```bash
-chown -R 1000:1000 instances/*/data
+chown -R 1000:1000 instances/*/data demos
 ```
 
+- `demos/<id>/` é o bind gravável de `/data/demos` e também precisa pertencer
+  ao uid/gid `1000`; sem isso o preflight falha com
+  `diretório de demos sem permissão de escrita`. O jogo escreve as demos
+  externas nesse diretório do WSL; não tente montá-lo `:ro`.
 - `game/`, `instances/*/config/` e `shared/` precisam ser legíveis por uid
   `1000` (normalmente `0755`/`0644`). Se houver admin, o conteúdo de
   `instances/iw4madmin/` também precisa ser gravável por `1000`
@@ -269,6 +280,11 @@ services:
       - "./game:/game:ro"
       - "./instances/<id>/config:/config:ro"
       - "./instances/<id>/data:/data"
+      - type: bind
+        source: "./demos/<id>"
+        target: /data/demos
+        bind:
+          create_host_path: false
       - "./shared:/shared:ro"
     networks:
       - t6net
@@ -286,6 +302,11 @@ networks:
           gateway: 172.28.0.1
 ```
 
+- Inclua o serviço `demos-prune` copiado de `docker-compose.example.yml`
+  (imagem `t6-server:latest`, `network_mode: none`, bind `./demos:/demos` e
+  `--days ${DEMO_RETENTION_DAYS:-14} --interval ${DEMO_PRUNE_INTERVAL_SECONDS:-86400}`);
+  ele limpa `.demo`/`.data`/`.json` antigos e pode ser testado sem apagar com
+  `python3 scripts/prune_demos.py --root demos --days 14 --dry-run`.
 - Para online, troque `LAN_MODE: "1"` por `LAN_MODE: "0"`, adicione
   `SERVER_KEY_FILE: /run/secrets/<secret_name>` ao serviço, o bloco `secrets:`
   do serviço e o bloco `secrets:` do topo, por exemplo:
@@ -375,6 +396,9 @@ Critérios de sucesso:
   imagem com o SHA256 fixado;
 - cada instância tem `NET_PORT` e porta host de `3074/udp` únicas;
 - mounts `game/config/shared` estão `:ro` e `/data` é gravável pelo uid 1000;
+- `/data/demos` é um bind gravável de `./demos/<id>` no host/WSL, as demos
+  aparecem nesse diretório externo (não apenas em `instances/<id>/data/demos`),
+  e `demos-prune` está em execução com a retenção padrão de 14 dias;
 - se o admin foi solicitado: `iw4madmin-db-init` termina com `0`,
   `iw4madmin` fica `healthy`, `/api/information/stats` retorna HTTP 200, os
   logs mostram `Now monitoring` para as instâncias e
@@ -444,6 +468,13 @@ docker ps --format 'table {{.Names}}\t{{.Ports}}'
 - **“Atualize a imagem”**: rebuild com `PLUTONIUM_CACHE_BUST`; recrie os
   containers com `docker compose up -d --force-recreate`; confirme que `/data`
   e logs persistiram; informe a nova revisão.
+- **“Externalize as demos / limpe demos antigas”**: crie `demos/<id>` com
+  `chown -R 1000:1000 demos`; adicione o bind `./demos/<id>:/data/demos` ao
+  serviço (sem `:ro`) e o serviço `demos-prune` do exemplo. Se já houver demos em
+  `instances/<id>/data/demos`, copie-as para `demos/<id>` antes de recriar o
+  container (não remova a origem sem confirmação). Valide com
+  `docker exec <container> /bin/sh -c 'test -w /data/demos && echo OK'` e
+  `python3 scripts/prune_demos.py --root demos --days 14 --dry-run`.
 
 ## Diagnóstico rápido
 
@@ -461,6 +492,14 @@ docker ps --format 'table {{.Names}}\t{{.Ports}}'
   `65535`, diferente de `3074`.
 - **`arquivos do jogo incompletos`**: faltam `zone/all`/`zone/english` com
   `.ff` legíveis; copie o BO2 para `game/` no ext4.
+- **`diretório de demos sem permissão de escrita` / `escapa de /data`**: crie
+  `demos/<id>` no ext4 do WSL, rode `chown -R 1000:1000 demos` e use o bind
+  gravável `./demos/<id>:/data/demos` (nunca `:ro` nem symlink para fora de
+  `/data`). Se o Docker criou a pasta como root, corrija a posse e recrie.
+- **Demos antigas não somem**: confira `docker logs t6-demos-prune`; arquivos
+  `.demo`/`.data`/`.json` só são removidos quando o membro mais novo do grupo
+  tem mtime mais antigo que `DEMO_RETENTION_DAYS` (padrão 14). Teste sem apagar
+  com `python3 scripts/prune_demos.py --root demos --days 14 --dry-run`.
 - **`unhealthy` / `startup_timeout` / `heartbeat_timeout`**: veja
   `docker logs`, `/run/t6/status.json` e o game log; confirme permissões de
   `/data` (uid 1000), CFG e arquivos do jogo. O Docker **não** reinicia apenas
@@ -490,7 +529,8 @@ python3 -m unittest discover -s tests/unit -v
 ```
 
 - A suíte unitária usa somente Python stdlib e não precisa de Docker; inclui
-  os testes do parser de whitelist e de `src/iw4madmin_config.py`.
+  os testes do parser de whitelist, de `src/iw4madmin_config.py` e do
+  `scripts/prune_demos.py`.
 - O teste de integração nativa (`tests/integration/native_smoke.py`) exige
   Wine, arquivos reais do BO2 e instalação do Plutonium; não o execute se esses
   recursos não estiverem disponíveis ou sem pedido.
@@ -506,11 +546,11 @@ python3 -m unittest discover -s tests/unit -v
 Uma configuração automatizada está concluída quando:
 
 1. a imagem `t6-server:latest` foi construída e verificada (arch/REVISION/Wine);
-2. cada instância solicitada tem CFG válido, `data/` próprio e permissões
-   corretas, com log único;
+2. cada instância solicitada tem CFG válido, `data/` próprio, `demos/<id>`
+   externo gravável e permissões corretas, com log único;
 3. os containers estão rodando e `healthy`, com heartbeat no game log, console
-   do Wine/Plutonium fora do `docker logs` e plugin `t6-gsc-utils` presente na
-   imagem;
+   do Wine/Plutonium fora do `docker logs`, plugin `t6-gsc-utils` presente na
+   imagem e `demos-prune` ativo com retenção de 14 dias;
 4. as portas estão publicadas sem conflito e, em online, 1:1;
 5. o usuário recebeu um resumo sem segredos, com caminhos, status e comandos
    de operação; se houver admin, init/healthcheck/webfront e monitoramento

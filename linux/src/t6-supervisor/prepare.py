@@ -82,6 +82,29 @@ def _ensure_dir(path: str, mode: int = 0o755) -> None:
         raise _err(f"caminho existe mas não é diretório: {path}")
 
 
+def ensure_demos_dir(paths: Paths) -> str:
+    """Garante /data/demos gravável pelo jogo, inclusive quando é bind externo."""
+    demos_dir = os.path.join(paths.data_dir, "demos")
+    _ensure_dir(demos_dir)
+    real_data = os.path.realpath(paths.data_dir)
+    real_demos = os.path.realpath(demos_dir)
+    try:
+        inside = os.path.commonpath([real_data, real_demos]) == real_data
+    except ValueError:
+        inside = False
+    if not inside:
+        raise _err(
+            f"diretório de demos escapa de /data via symlink: {demos_dir} -> {real_demos}"
+        )
+    if not os.access(demos_dir, os.R_OK | os.W_OK | os.X_OK):
+        raise _err(
+            f"diretório de demos sem permissão de escrita: {demos_dir} "
+            f"(uid={os.getuid()} gid={os.getgid()}); no host, crie demos/<id> "
+            "com chown 1000:1000"
+        )
+    return demos_dir
+
+
 def ensure_storage_link(paths: Paths) -> None:
     """Garante que <plutonium>/storage/t6 resolve para o /data da instância."""
     link = paths.storage_link
@@ -411,6 +434,7 @@ def prepare(
     except OSError:
         pass
     _ensure_dir(paths.data_dir)
+    demos_dir = ensure_demos_dir(paths)
 
     wine_bin = shutil.which("wine", path=env.get("PATH"))
     wineserver_bin = shutil.which("wineserver", path=env.get("PATH"))
@@ -452,6 +476,6 @@ def prepare(
     log(
         f"pronto: mode={runtime.mode} lan={int(runtime.lan_mode)} "
         f"fs_game={runtime.fs_game or '-'} porta={runtime.net_port} "
-        f"log={runtime.log_path}"
+        f"log={runtime.log_path} demos={demos_dir}"
     )
     return runtime

@@ -2,6 +2,7 @@
 .gitignore
 .dockerignore
 instances/
+demos/
 game/
 shared/
 config-examples/

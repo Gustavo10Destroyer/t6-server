@@ -60,8 +60,9 @@ credenciais, storage persistente e log exclusivos.
 │             └─ /run/t6/status.json (escrita atômica) ← healthcheck.py (Docker HEALTHCHECK)   │
 └──────────────────────────────────────────────────────────────────────────────────────────────┘
        │ volumes :ro                 │ storage persistente          │ imagem (somente leitura)
-   /game (BO2)   /config (CFG)     /data (volume por instância)   /opt/plutonium (Plutonium +
-   /shared       /opt/t6           /run/t6 (estado efêmero)       baseline + plugins)
+   /game (BO2)   /config (CFG)     /data (por instância)          /opt/plutonium (Plutonium +
+   /shared       /opt/t6           /data/demos (bind externo)     baseline + plugins)
+                                   /run/t6 (estado efêmero)
 ```
 
 - A imagem usa Ubuntu 24.04 LTS (i386 habilitado) + WineHQ Stable + Python 3
@@ -138,7 +139,8 @@ preparação do WSL2/Docker e o firewall do Windows estão no
 ```bash
 # 1. A partir do diretório linux/ (raiz desta vertente), crie o layout de host.
 mkdir -p instances/mp-1/config instances/mp-1/data \
-         instances/zm-1/config instances/zm-1/data shared
+         instances/zm-1/config instances/zm-1/data \
+         demos/mp-1 demos/zm-1 shared
 cp config-examples/t6mp.cfg instances/mp-1/config/server.cfg
 cp config-examples/base_dedicated_mp.cfg instances/mp-1/config/
 cp config-examples/t6zm.cfg instances/zm-1/config/server.cfg
@@ -150,8 +152,8 @@ cp config-examples/base_dedicated_zm.cfg instances/zm-1/config/
 #    --force para substituir um game/ existente.
 
 # 3. Edite as senhas RCON (os exemplos usam um placeholder) e o maprotation.
-#    Depois ajuste permissões do storage para o uid/gid 1000 do container:
-sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data
+#    Depois ajuste permissões do storage e das demos para o uid/gid 1000:
+sudo chown -R 1000:1000 instances/mp-1/data instances/zm-1/data demos
 
 # 4. Opcional: copie o compose de exemplo.
 cp docker-compose.example.yml docker-compose.yml
@@ -290,7 +292,8 @@ ainda aguarda o Wine encerrar após o período de graça.
 |---|---|---|
 | `/game` | bind `:ro` compartilhado | Subconjunto mínimo do BO2 gerado por `scripts/deploy_game.py`: `binkw32.dll`, `localization_mp/zm.txt` e fastfiles MP/ZM de `zone/all` e `zone/english` (sem `.ipak`, campanha, áudio ou vídeo). Validado pelo preflight. |
 | `/config` | bind `:ro` por instância | CFG individual (`/config/<SERVER_CFG>`) e, opcionalmente, o `base_dedicated_mp.cfg`/`base_dedicated_zm.cfg` usado por `exec`. Nunca é escrito pelo container; o base é copiado para `/data` no início. |
-| `/data` | bind ou named volume gravável | Storage persistente da instância: logs do jogo, scripts, `gamesettings`, `recipes`, `mods`, `players`, demos etc. O jogo enxerga como `storage/t6`. |
+| `/data` | bind ou named volume gravável | Storage persistente da instância: logs do jogo, scripts, `gamesettings`, `recipes`, `mods`, `players` etc. O jogo enxerga como `storage/t6`. |
+| `/data/demos` | bind externo gravável por instância | Demos gravadas pelo servidor (`./demos/<id>` no host/WSL; fora do `/data` principal). Ver [Demos externas e retenção](#demos-externas-e-retenção). |
 | `/shared` | bind `:ro` opcional | `scripts/`, `gamesettings/` e `mods/<nome>/` compartilhados entre instâncias. |
 | `/run/t6` | efêmero (camada do container) | `status.json`, `runtime.json` (0600) e `wineprefix/` (~1,7 GB). `/run/t6` é `0700` de `t6`. |
 | `/opt/plutonium` | imagem, sem escrita para `t6` | Binários do Plutonium (sem launcher/VibeCheck), `REVISION`, `WINE_VERSION`, `cdn_info.json`, plugin `plugins/t6-gsc-utils.dll` e baseline `storage/t6.dist` (arquivos com `a-w`). |
@@ -298,8 +301,9 @@ ainda aguarda o Wine encerrar após o período de graça.
 
 - **Bind mounts:** em host Linux (ou no ext4 do WSL2), o diretório de `/data`
   no host precisa ser gravável pelo uid/gid `1000`
-  (`sudo chown -R 1000:1000 instances/*/data`). `/game`, `/config` e `/shared`
-  só precisam ser legíveis por `t6` (normalmente `0755`/`0644`). No host
+  (`sudo chown -R 1000:1000 instances/*/data demos`). `/game`, `/config` e
+  `/shared` só precisam ser legíveis por `t6` (normalmente `0755`/`0644`). No
+  host
   Windows, mantenha os binds dentro do filesystem do WSL2; não use `/mnt/c`
   (ver [docs/hosts-e-desempenho.md](docs/hosts-e-desempenho.md)).
 - **Named volumes:** funcionam do mesmo modo para `/data`; o Docker inicializa o
@@ -314,6 +318,78 @@ ainda aguarda o Wine encerrar após o período de graça.
   prevalece sobre o baseline).
 - **Persistência:** recriar o container/atualizar a imagem preserva `/data`.
   Apenas `/run/t6` (prefixo Wine, status e runtime) é descartado.
+
+## Demos externas e retenção
+
+As demos são gravadas pelo T6 em `/data/demos`. O Compose de exemplo
+externaliza essa pasta por instância em `./demos/<id>` no host/WSL:
+
+```yaml
+volumes:
+  - ./instances/mp-1/data:/data
+  - type: bind
+    source: ./demos/mp-1
+    target: /data/demos
+    bind:
+      create_host_path: false
+```
+
+- O bind do servidor precisa ser **gravável** pelo uid/gid `1000`, pois é o
+  jogo que cria `.demo` e `.json`:
+
+  ```bash
+  mkdir -p demos/mp-1 demos/zm-1
+  sudo chown -R 1000:1000 demos
+  ```
+
+  `create_host_path: false` faz o Compose falhar se a pasta não existir, em vez
+  de criá-la como `root`; o preflight também valida a escrita em `/data/demos`.
+- A pasta real fica diretamente no WSL/Linux (`demos/<id>`), fora dos
+  containers. Para consulta/backup, os arquivos são legíveis diretamente no
+  host; um serviço auxiliar pode montar `./demos` com `:ro`. O servidor em si
+  não pode montar `/data/demos` como `:ro`, pois precisa gravar as partidas.
+- Com `FS_GAME=mods/<nome>`, as demos continuam em `/data/demos` (não vão para
+  `/data/mods/<nome>/demos`).
+- **Migração:** se a instância já tiver demos em `instances/<id>/data/demos`,
+  copie-as para `demos/<id>` antes de recriar o container com o bind externo:
+
+  ```bash
+  mkdir -p demos/mp-1
+  cp -a instances/mp-1/data/demos/. demos/mp-1/
+  sudo chown -R 1000:1000 demos/mp-1
+  ```
+
+  A origem antiga não é removida automaticamente; preserve-a até confirmar que
+  as demos aparecem em `demos/mp-1`.
+
+### Limpeza automática (14 dias)
+
+O serviço `demos-prune` do exemplo usa a mesma imagem `t6-server:latest`
+(`scripts/prune_demos.py` também é copiado para `/opt/t6/prune_demos.py`),
+monta `./demos:/demos` e roda sem rede. Ele executa uma limpeza ao iniciar e
+depois a cada `DEMO_PRUNE_INTERVAL_SECONDS` (padrão `86400`, 24 h), removendo
+arquivos `.demo`, `.data` e `.json` cujo membro mais novo do conjunto tenha
+mtime com mais de `DEMO_RETENTION_DAYS` (padrão `14`) dias. Um `.json` recente
+preserva o `.demo` correspondente; links simbólicos não são seguidos nem
+removidos.
+
+```bash
+# Ver o que seria apagado, sem remover nada (host/WSL):
+python3 scripts/prune_demos.py --root demos --days 14 --dry-run --verbose
+
+# Executar uma limpeza manual:
+python3 scripts/prune_demos.py --root demos --days 14
+
+# Logs e estado do serviço no Compose:
+docker logs --tail=20 t6-demos-prune
+docker compose ps demos-prune
+```
+
+Para mudar a retenção ou o intervalo, defina no ambiente/.env do Compose, por
+exemplo `DEMO_RETENTION_DAYS=21` e `DEMO_PRUNE_INTERVAL_SECONDS=21600`; ou rode
+o script manualmente/cron no host se não usar o serviço. Mantenha
+`prune_demos.py` rodando como uid `1000` (o serviço já usa o usuário `t6`) para
+conseguir apagar arquivos em `demos/<id>`.
 
 ## Configuração da instância (CFG)
 
